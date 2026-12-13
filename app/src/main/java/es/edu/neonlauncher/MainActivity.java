@@ -44,11 +44,12 @@ public class MainActivity extends Activity implements LocationListener {
             {"com.android.settings"}
     };
     static final String[] DEFAULT_LABELS = {"CarPlay", "Mapa", "Música", "Radio", "Ajustes"};
-    static final int[] COLORS = {0xFFFF2D95, 0xFF2DE2E6, 0xFFFF9E2C, 0xFFB26BFF, 0xFFF9F871, 0xFFFFFFFF};
+    static final int[] COLORS = {0xFF4F6BFF, 0xFF2DE2E6, 0xFFFF9E2C, 0xFFB26BFF, 0xFFF9F871, 0xFFFF2D95};
     static final Locale ES = new Locale("es", "ES");
 
     private SharedPreferences prefs;
     private TextView clock, date, speed;
+    private Decor.StarsView stars;
     private LocationManager lm;
     private final ImageView[] icons = new ImageView[SLOTS + 1];
     private final TextView[] labels = new TextView[SLOTS + 1];
@@ -91,45 +92,69 @@ public class MainActivity extends Activity implements LocationListener {
         content.setPadding(dp(28), dp(20), dp(20), dp(20));
         root.addView(content, new FrameLayout.LayoutParams(-1, -1));
 
-        // Panel izquierdo: reloj, fecha, velocidad
+        // Panel izquierdo: reloj, fecha, estrellas, mira con velocidad y balas
         LinearLayout left = new LinearLayout(this);
         left.setOrientation(LinearLayout.VERTICAL);
-        left.setGravity(Gravity.CENTER_VERTICAL);
-        content.addView(left, new LinearLayout.LayoutParams(0, -1, 1f));
+        left.setPadding(dp(26), dp(18), dp(18), dp(18));
+        GradientDrawable panel = new GradientDrawable();
+        panel.setColor(0x5F0A0618);
+        panel.setCornerRadius(dp(24));
+        left.setBackground(panel);
+        LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(0, -1, 1f);
+        leftLp.rightMargin = dp(12);
+        content.addView(left, leftLp);
 
-        clock = neonText(96, Color.WHITE);
+        clock = neonText(88, Color.WHITE);
         clock.setShadowLayer(dp(14), 0, 0, 0xFFFF2D95);
         left.addView(clock);
 
         date = neonText(22, 0xFF2DE2E6);
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-2, -2);
-        dlp.topMargin = dp(6);
+        dlp.topMargin = dp(4);
         left.addView(date, dlp);
 
-        LinearLayout speedRow = new LinearLayout(this);
-        speedRow.setOrientation(LinearLayout.HORIZONTAL);
-        speedRow.setGravity(Gravity.BOTTOM);
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-2, -2);
-        slp.topMargin = dp(26);
-        left.addView(speedRow, slp);
-        speed = neonText(72, 0xFFFF9E2C);
-        speed.setText("0");
-        speedRow.addView(speed);
-        TextView kmh = neonText(22, 0xFFFF9E2C);
-        kmh.setText(" km/h");
-        speedRow.addView(kmh);
+        stars = new Decor.StarsView(this);
+        LinearLayout.LayoutParams stlp = new LinearLayout.LayoutParams(dp(230), dp(40));
+        stlp.topMargin = dp(10);
+        left.addView(stars, stlp);
 
-        // Panel derecho: 2 filas x 3 botones
+        LinearLayout gauge = new LinearLayout(this);
+        gauge.setOrientation(LinearLayout.HORIZONTAL);
+        gauge.setGravity(Gravity.CENTER_VERTICAL);
+        left.addView(gauge, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        FrameLayout sight = new FrameLayout(this);
+        sight.addView(new Decor.CrosshairView(this), new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout sp = new LinearLayout(this);
+        sp.setOrientation(LinearLayout.VERTICAL);
+        sp.setGravity(Gravity.CENTER);
+        speed = neonText(64, 0xFFFF9E2C);
+        speed.setText("0");
+        sp.addView(speed);
+        TextView kmh = neonText(18, 0xFFFF9E2C);
+        kmh.setText("km/h");
+        sp.addView(kmh);
+        sight.addView(sp, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        gauge.addView(sight, new LinearLayout.LayoutParams(dp(230), dp(230)));
+
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(dp(56), dp(190));
+        alp.leftMargin = dp(18);
+        gauge.addView(new Decor.AmmoView(this), alp);
+
+        // Panel derecho: fila 1 = CarPlay grande + Mapa; fila 2 = Música, Radio, Ajustes, Apps
         LinearLayout grid = new LinearLayout(this);
         grid.setOrientation(LinearLayout.VERTICAL);
-        content.addView(grid, new LinearLayout.LayoutParams(0, -1, 1.5f));
-        for (int row = 0; row < 2; row++) {
-            LinearLayout r = new LinearLayout(this);
-            r.setOrientation(LinearLayout.HORIZONTAL);
-            grid.addView(r, new LinearLayout.LayoutParams(-1, 0, 1f));
-            for (int col = 0; col < 3; col++) {
-                r.addView(makeTile(row * 3 + col), new LinearLayout.LayoutParams(0, -1, 1f));
-            }
+        content.addView(grid, new LinearLayout.LayoutParams(0, -1, 1.65f));
+        LinearLayout r1 = new LinearLayout(this);
+        r1.setOrientation(LinearLayout.HORIZONTAL);
+        grid.addView(r1, new LinearLayout.LayoutParams(-1, 0, 1f));
+        r1.addView(makeTile(0), new LinearLayout.LayoutParams(0, -1, 1.8f));
+        r1.addView(makeTile(1), new LinearLayout.LayoutParams(0, -1, 1f));
+        LinearLayout r2 = new LinearLayout(this);
+        r2.setOrientation(LinearLayout.HORIZONTAL);
+        grid.addView(r2, new LinearLayout.LayoutParams(-1, 0, 1f));
+        for (int i = 2; i <= SLOTS; i++) {
+            r2.addView(makeTile(i), new LinearLayout.LayoutParams(0, -1, 1f));
         }
         setContentView(root);
     }
@@ -144,10 +169,12 @@ public class MainActivity extends Activity implements LocationListener {
 
         ImageView icon = new ImageView(this);
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        tile.addView(icon, new LinearLayout.LayoutParams(dp(60), dp(60)));
+        boolean big = (i == 0);
+        tile.addView(icon, big ? new LinearLayout.LayoutParams(dp(120), dp(90))
+                : new LinearLayout.LayoutParams(dp(56), dp(56)));
         icons[i] = icon;
 
-        TextView label = neonText(18, color);
+        TextView label = neonText(i == 0 ? 30 : 17, color);
         label.setGravity(Gravity.CENTER);
         label.setAllCaps(true);
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-2, -2);
@@ -181,7 +208,7 @@ public class MainActivity extends Activity implements LocationListener {
 
     private Drawable tileBg(int color) {
         GradientDrawable normal = new GradientDrawable();
-        normal.setColor(0xB3120A26);
+        normal.setColor(0x690E0820);
         normal.setCornerRadius(dp(20));
         normal.setStroke(dp(2), color);
         GradientDrawable pressed = new GradientDrawable();
@@ -212,6 +239,12 @@ public class MainActivity extends Activity implements LocationListener {
             }
             String pkg = slotPackage(i);
             String custom = prefs.getString("label" + i, null);
+            if (i == 0) {
+                icons[i].setImageResource(R.drawable.ic_car);
+                icons[i].setColorFilter(COLORS[0]);
+                labels[i].setText(custom != null && pkg != null && !isZlink(pkg) ? custom : "CarPlay");
+                continue;
+            }
             if (pkg == null) {
                 icons[i].setImageResource(android.R.drawable.ic_input_add);
                 icons[i].setColorFilter(COLORS[i]);
@@ -226,6 +259,10 @@ public class MainActivity extends Activity implements LocationListener {
                 labels[i].setText(custom != null ? custom : DEFAULT_LABELS[i]);
             }
         }
+    }
+
+    private static boolean isZlink(String pkg) {
+        return pkg.startsWith("com.zjinnova.zlink");
     }
 
     private void pickApp(final int slot) {
@@ -294,6 +331,7 @@ public class MainActivity extends Activity implements LocationListener {
         int kmh = l.hasSpeed() ? Math.round(l.getSpeed() * 3.6f) : 0;
         if (kmh < 2) kmh = 0;
         speed.setText(String.valueOf(kmh));
+        stars.setSpeed(kmh);
     }
     @Override public void onStatusChanged(String p, int s, Bundle e) { }
     @Override public void onProviderEnabled(String p) { }
