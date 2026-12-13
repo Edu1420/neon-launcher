@@ -63,6 +63,9 @@ final class Decor {
     /** Mira de punto de mira alrededor del velocímetro. */
     static class CrosshairView extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private int color = 0xFFFF2D95;
+
+        void setColor(int c) { if (c != color) { color = c; invalidate(); } }
 
         CrosshairView(Context c) {
             super(c);
@@ -73,8 +76,8 @@ final class Decor {
         @Override protected void onDraw(Canvas c) {
             float cx = getWidth() / 2f, cy = getHeight() / 2f;
             float r = Math.min(cx, cy) * 0.80f;
-            p.setColor(0xFFFF2D95);
-            glow(p, r * 0.08f, 0xFFFF2D95);
+            p.setColor(color);
+            glow(p, r * 0.08f, color);
             p.setStrokeWidth(r * 0.03f);
             c.drawCircle(cx, cy, r, p);
             p.setAlpha(120);

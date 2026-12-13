@@ -29,6 +29,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -42,6 +43,7 @@ import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.text.SimpleDateFormat;
+import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -68,6 +70,21 @@ public class MainActivity extends Activity implements LocationListener {
     private MediaSessionManager msm;
     private MediaController controller;
     private long lastWeather = 0;
+
+    // v3
+    private static boolean introShown = false;
+    private NeonBackgroundView bg;
+    private Decor.CrosshairView sightView;
+    private TextView statsText, banner, parkedClock, parkedDate, parkedSong;
+    private FrameLayout parked;
+    private long lastMoving = System.currentTimeMillis(), lastTouch = System.currentTimeMillis();
+    private Location lastFix;
+    private long lastFixTime = 0;
+    private float tripKm = 0f;
+    private long tripMs = 0;
+    private int tripMax = 0;
+    private String tripDay = "";
+    private boolean warned = false;
     private LocationManager lm;
     private final ImageView[] icons = new ImageView[SLOTS + 1];
     private final TextView[] labels = new TextView[SLOTS + 1];
@@ -75,7 +92,11 @@ public class MainActivity extends Activity implements LocationListener {
     private final Runnable clockTick = new Runnable() {
         @Override public void run() {
             updateClock();
-            if (System.currentTimeMillis() / 1000 % 60 == 0) maybeUpdateWeather();
+            if (System.currentTimeMillis() / 1000 % 60 == 0) {
+                maybeUpdateWeather();
+                bg.setMode(NeonBackgroundView.modeForHour(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)));
+            }
+            checkParked();
             handler.postDelayed(this, 1000);
         }
     };
@@ -104,7 +125,8 @@ public class MainActivity extends Activity implements LocationListener {
         lm = (LocationManager) getSystemService(LOCATION_SERVICE);
 
         FrameLayout root = new FrameLayout(this);
-        root.addView(new NeonBackgroundView(this), new FrameLayout.LayoutParams(-1, -1));
+        bg = new NeonBackgroundView(this);
+        root.addView(bg, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.HORIZONTAL);
@@ -146,13 +168,19 @@ public class MainActivity extends Activity implements LocationListener {
         stlp.topMargin = dp(10);
         left.addView(stars, stlp);
 
+        statsText = neonText(15, 0xFFB26BFF);
+        LinearLayout.LayoutParams sslp = new LinearLayout.LayoutParams(-2, -2);
+        sslp.topMargin = dp(6);
+        left.addView(statsText, sslp);
+
         LinearLayout gauge = new LinearLayout(this);
         gauge.setOrientation(LinearLayout.HORIZONTAL);
         gauge.setGravity(Gravity.CENTER_VERTICAL);
         left.addView(gauge, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         FrameLayout sight = new FrameLayout(this);
-        sight.addView(new Decor.CrosshairView(this), new FrameLayout.LayoutParams(-1, -1));
+        sightView = new Decor.CrosshairView(this);
+        sight.addView(sightView, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout sp = new LinearLayout(this);
         sp.setOrientation(LinearLayout.VERTICAL);
         sp.setGravity(Gravity.CENTER);
@@ -189,8 +217,177 @@ public class MainActivity extends Activity implements LocationListener {
         for (int i = 2; i <= SLOTS; i++) {
             r2.addView(makeTile(i), new LinearLayout.LayoutParams(0, -1, 1f));
         }
+        // Mensaje tipo "misión"
+        banner = neonText(26, Color.WHITE);
+        banner.setGravity(Gravity.CENTER);
+        banner.setPadding(dp(28), dp(12), dp(28), dp(12));
+        GradientDrawable bb = new GradientDrawable();
+        bb.setColor(0xCC0B0620);
+        bb.setCornerRadius(dp(14));
+        bb.setStroke(dp(2), 0xFFFF2D95);
+        banner.setBackground(bb);
+        banner.setVisibility(View.GONE);
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        blp.topMargin = dp(18);
+        root.addView(banner, blp);
+
+        // Modo aparcado
+        parked = new FrameLayout(this);
+        parked.setBackgroundColor(0x99000000);
+        LinearLayout pk = new LinearLayout(this);
+        pk.setOrientation(LinearLayout.VERTICAL);
+        pk.setGravity(Gravity.CENTER);
+        parkedClock = neonText(170, Color.WHITE);
+        parkedClock.setShadowLayer(dp(24), 0, 0, 0xFFFF2D95);
+        parkedDate = neonText(28, 0xFF2DE2E6);
+        parkedSong = neonText(22, 0xFFFF9E2C);
+        pk.addView(parkedClock);
+        pk.addView(parkedDate);
+        LinearLayout.LayoutParams pslp = new LinearLayout.LayoutParams(-2, -2);
+        pslp.topMargin = dp(16);
+        pk.addView(parkedSong, pslp);
+        parked.addView(pk, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        parked.setVisibility(View.GONE);
+        parked.setClickable(true);
+        parked.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { setParked(false); }
+        });
+        root.addView(parked, new FrameLayout.LayoutParams(-1, -1));
+
+        // Intro de arranque (solo al encender la radio)
+        if (!introShown) {
+            introShown = true;
+            root.addView(new IntroView(this, "NEON", greeting().toUpperCase(ES)), new FrameLayout.LayoutParams(-1, -1));
+            handler.postDelayed(new Runnable() {
+                @Override public void run() { showBanner(greeting() + " \u2605 Misión: disfrutar del viaje", 0xFFFF2D95); }
+            }, 3400);
+        }
+
         setContentView(root);
         msm = (MediaSessionManager) getSystemService(MEDIA_SESSION_SERVICE);
+        loadTrip();
+        updateStats();
+    }
+
+    // ---------- v3: saludo, banner, aparcado, trayecto, neón ----------
+    private static String greeting() {
+        int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+        if (h >= 6 && h < 13) return "Buenos días, Edu";
+        if (h >= 13 && h < 21) return "Buenas tardes, Edu";
+        return "Buenas noches, Edu";
+    }
+
+    private final Runnable hideBanner = new Runnable() {
+        @Override public void run() {
+            banner.animate().alpha(0f).translationY(-dp(30)).setDuration(400).withEndAction(new Runnable() {
+                @Override public void run() { banner.setVisibility(View.GONE); }
+            });
+        }
+    };
+
+    void showBanner(String text, int color) {
+        handler.removeCallbacks(hideBanner);
+        banner.setText(text);
+        banner.setShadowLayer(dp(10), 0, 0, color);
+        ((GradientDrawable) banner.getBackground()).setStroke(dp(2), color);
+        banner.setAlpha(0f);
+        banner.setTranslationY(-dp(30));
+        banner.setVisibility(View.VISIBLE);
+        banner.animate().alpha(1f).translationY(0).setDuration(400);
+        handler.postDelayed(hideBanner, 5000);
+    }
+
+    @Override public boolean dispatchTouchEvent(MotionEvent ev) {
+        lastTouch = System.currentTimeMillis();
+        return super.dispatchTouchEvent(ev);
+    }
+
+    private void setParked(boolean on) {
+        if (on == (parked.getVisibility() == View.VISIBLE)) return;
+        if (on) {
+            parked.setAlpha(0f);
+            parked.setVisibility(View.VISIBLE);
+            parked.animate().alpha(1f).setDuration(800);
+        } else {
+            lastTouch = System.currentTimeMillis();
+            parked.animate().alpha(0f).setDuration(300).withEndAction(new Runnable() {
+                @Override public void run() { parked.setVisibility(View.GONE); }
+            });
+        }
+    }
+
+    private void checkParked() {
+        long now = System.currentTimeMillis();
+        boolean idle = now - lastMoving > 120000 && now - lastTouch > 120000;
+        if (idle) setParked(true);
+        if (parked.getVisibility() == View.VISIBLE) {
+            parkedClock.setText(clock.getText());
+            parkedDate.setText(date.getText() + "   " + weather.getText());
+            CharSequence song = mTitle.getText();
+            parkedSong.setText(controller != null && controller.getMetadata() != null
+                    ? "\u266B " + song + "  \u2014  " + mArtist.getText() : "");
+        }
+    }
+
+    static int lerpColor(int a, int b, float t) {
+        t = Math.max(0f, Math.min(1f, t));
+        int ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255;
+        int br = (b >> 16) & 255, bg2 = (b >> 8) & 255, bb2 = b & 255;
+        return 0xFF000000 | ((int) (ar + (br - ar) * t) << 16) | ((int) (ag + (bg2 - ag) * t) << 8) | (int) (ab + (bb2 - ab) * t);
+    }
+
+    /** Azul tranquilo en ciudad → rosa → rojo a más velocidad. */
+    static int speedColor(int kmh) {
+        if (kmh <= 50) return lerpColor(0xFF4F6BFF, 0xFF2DE2E6, kmh / 50f);
+        if (kmh <= 90) return lerpColor(0xFF2DE2E6, 0xFFFF2D95, (kmh - 50) / 40f);
+        return lerpColor(0xFFFF2D95, 0xFFFF2020, (kmh - 90) / 40f);
+    }
+
+    private static String today() {
+        return new SimpleDateFormat("yyyyMMdd", Locale.US).format(new Date());
+    }
+
+    private void loadTrip() {
+        tripDay = prefs.getString("tripDay", "");
+        if (!tripDay.equals(today())) {
+            tripDay = today(); tripKm = 0; tripMs = 0; tripMax = 0;
+        } else {
+            tripKm = prefs.getFloat("tripKm", 0f);
+            tripMs = prefs.getLong("tripMs", 0);
+            tripMax = prefs.getInt("tripMax", 0);
+        }
+    }
+
+    private void saveTrip() {
+        prefs.edit().putString("tripDay", tripDay).putFloat("tripKm", tripKm)
+                .putLong("tripMs", tripMs).putInt("tripMax", tripMax).apply();
+    }
+
+    private void updateStats() {
+        long min = tripMs / 60000;
+        statsText.setText(String.format(ES, "HOY  %.1f km  \u00B7  %d:%02d h  \u00B7  máx %d", tripKm, min / 60, min % 60, tripMax));
+    }
+
+    private void onTrip(Location l, int kmh) {
+        if (!tripDay.equals(today())) { tripDay = today(); tripKm = 0; tripMs = 0; tripMax = 0; }
+        long now = System.currentTimeMillis();
+        if (lastFix != null && kmh >= 3 && (!l.hasAccuracy() || l.getAccuracy() < 30)) {
+            float d = lastFix.distanceTo(l);
+            long dt = now - lastFixTime;
+            if (d < 200 && dt < 10000) { tripKm += d / 1000f; tripMs += dt; }
+        }
+        lastFix = l;
+        lastFixTime = now;
+        if (kmh > tripMax && kmh < 260) {
+            if (tripMax >= 50 && kmh >= tripMax + 10) showBanner("Nuevo récord de hoy: " + kmh + " km/h", 0xFFFF9E2C);
+            tripMax = kmh;
+        }
+        if (kmh >= 3) lastMoving = now;
+        if (kmh > 10) setParked(false);
+        if (kmh >= 130 && !warned) { warned = true; showBanner("\u26A0 Baja un poco, que hay radares", 0xFFFF2020); }
+        if (kmh < 110) warned = false;
+        updateStats();
+        if (now / 30000 != (now - 1000) / 30000) saveTrip();
     }
 
     // ---------- Música ----------
@@ -565,6 +762,7 @@ public class MainActivity extends Activity implements LocationListener {
     @Override protected void onPause() {
         handler.removeCallbacks(clockTick);
         detachMedia();
+        saveTrip();
         try { lm.removeUpdates(this); } catch (Exception ignored) { }
         super.onPause();
     }
@@ -577,6 +775,12 @@ public class MainActivity extends Activity implements LocationListener {
         if (kmh < 2) kmh = 0;
         speed.setText(String.valueOf(kmh));
         stars.setSpeed(kmh);
+        int sc = speedColor(kmh);
+        speed.setTextColor(sc);
+        speed.setShadowLayer(dp(10), 0, 0, sc);
+        sightView.setColor(sc);
+        bg.setGridColor(lerpColor(0xFFFF3CA0, sc, 0.6f));
+        onTrip(l, kmh);
     }
     @Override public void onStatusChanged(String p, int s, Bundle e) { }
     @Override public void onProviderEnabled(String p) { }

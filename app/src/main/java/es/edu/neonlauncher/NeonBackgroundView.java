@@ -19,6 +19,23 @@ public class NeonBackgroundView extends View {
     private Bitmap staticLayer;
     private Shader ground;
     private float offset = 0f;
+    private int gridColor = 0xFFFF3CA0;
+    private int mode = -1; // 0 día, 1 atardecer, 2 noche
+
+    static int modeForHour(int h) {
+        if (h >= 8 && h < 17) return 0;
+        if (h >= 17 && h < 21) return 1;
+        return 2;
+    }
+
+    /** Cambia el modo de cielo; repinta la capa fija si cambia. */
+    public void setMode(int m) {
+        if (m == mode) return;
+        mode = m;
+        if (getWidth() > 0) rebuild(getWidth(), getHeight());
+    }
+
+    public void setGridColor(int c) { gridColor = c; }
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
@@ -48,6 +65,11 @@ public class NeonBackgroundView extends View {
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
         super.onSizeChanged(w, h, ow, oh);
         if (w <= 0 || h <= 0) return;
+        rebuild(w, h);
+    }
+
+    private void rebuild(int w, int h) {
+        if (mode < 0) mode = modeForHour(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY));
         float hz = h * 0.66f;
         ground = new LinearGradient(0, hz, 0, h, 0xFF2A0F45, 0xFF07030F, Shader.TileMode.CLAMP);
         if (staticLayer != null) staticLayer.recycle();
@@ -59,19 +81,40 @@ public class NeonBackgroundView extends View {
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         // Cielo
-        p.setShader(new LinearGradient(0, 0, 0, hz,
-                new int[]{0xFF3B2F7A, 0xFF8E5BA8, 0xFFE47FA0, 0xFFFFA66B},
+        int[] sky;
+        if (mode == 0) sky = new int[]{0xFF3F6FD8, 0xFF7E8FE6, 0xFFE9A0C8, 0xFFFFC994};
+        else if (mode == 2) sky = new int[]{0xFF07041A, 0xFF1D0D45, 0xFF5A1C6E, 0xFFB03A7A};
+        else sky = new int[]{0xFF3B2F7A, 0xFF8E5BA8, 0xFFE47FA0, 0xFFFFA66B};
+        p.setShader(new LinearGradient(0, 0, 0, hz, sky,
                 new float[]{0f, 0.40f, 0.75f, 1f}, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, w, hz, p);
+        p.setShader(null);
+        if (mode == 2) {
+            // Estrellas y luna
+            java.util.Random rnd = new java.util.Random(7);
+            Paint st = new Paint(Paint.ANTI_ALIAS_FLAG);
+            for (int i = 0; i < 90; i++) {
+                st.setColor(0xFFFFFFFF);
+                st.setAlpha(80 + rnd.nextInt(175));
+                c.drawCircle(rnd.nextFloat() * w, rnd.nextFloat() * hz * 0.75f, 1f + rnd.nextFloat() * 1.8f, st);
+            }
+            st.setColor(0xFFF4EEFF);
+            st.setAlpha(255);
+            st.setShadowLayer(h * 0.03f, 0, 0, 0xFFC9B8FF);
+            c.drawCircle(w * 0.62f, h * 0.14f, h * 0.05f, st);
+        }
 
         // Sol con franjas
         float cx = w * 0.40f, r = h * 0.20f, cy = hz - r * 0.25f;
         c.save();
         c.clipRect(0, 0, w, hz);
+        if (mode == 0) { cy = hz - r * 1.2f; }
         p.setShader(new LinearGradient(0, cy - r, 0, cy + r, 0xFFFFE08A, 0xFFFF5FA2, Shader.TileMode.CLAMP));
+        if (mode == 2) p.setAlpha(110);
         c.drawCircle(cx, cy, r, p);
         p.setShader(null);
-        p.setColor(0xFFE47FA0);
+        p.setAlpha(255);
+        p.setColor(mode == 0 ? 0xFFE9A0C8 : (mode == 2 ? 0xFF5A1C6E : 0xFFE47FA0));
         for (int i = 0; i < 6; i++) {
             float y = cy + r * 0.05f + i * r * 0.17f;
             c.drawRect(cx - r, y, cx + r, y + r * 0.025f + i * r * 0.012f, p);
@@ -176,10 +219,10 @@ public class NeonBackgroundView extends View {
         c.drawBitmap(staticLayer, 0, 0, null);
 
         // Rejilla neón animada sobre el suelo (las palmeras quedan semitapadas, da profundidad)
-        line.setColor(0xFFFF3CA0);
+        line.setColor(gridColor);
         line.setStrokeWidth(2f);
         for (int i = -16; i <= 16; i++) {
-            line.setAlpha(110);
+            line.setAlpha(120);
             c.drawLine(cx + i * w * 0.015f, hz, cx + i * w * 0.16f, h, line);
         }
         for (int k = 0; k < 12; k++) {
