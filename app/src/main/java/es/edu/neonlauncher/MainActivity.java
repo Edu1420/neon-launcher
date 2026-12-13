@@ -85,6 +85,10 @@ public class MainActivity extends Activity implements LocationListener {
     private int tripMax = 0;
     private String tripDay = "";
     private boolean warned = false;
+    // v4 WhatsApp
+    private Location parkCandidate;
+    private float kmSinceParkMsg = 0f;
+    private boolean parkSent = true;
     private LocationManager lm;
     private final ImageView[] icons = new ImageView[SLOTS + 1];
     private final TextView[] labels = new TextView[SLOTS + 1];
@@ -94,6 +98,7 @@ public class MainActivity extends Activity implements LocationListener {
             updateClock();
             if (System.currentTimeMillis() / 1000 % 60 == 0) {
                 maybeUpdateWeather();
+                whatsappTick();
                 bg.setMode(NeonBackgroundView.modeForHour(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)));
             }
             checkParked();
@@ -147,6 +152,12 @@ public class MainActivity extends Activity implements LocationListener {
 
         clock = neonText(88, Color.WHITE);
         clock.setShadowLayer(dp(14), 0, 0, 0xFFFF2D95);
+        clock.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View v) {
+                startActivity(new Intent(MainActivity.this, SettingsActivity.class));
+                return true;
+            }
+        });
         left.addView(clock);
 
         LinearLayout dateRow = new LinearLayout(this);
@@ -256,6 +267,20 @@ public class MainActivity extends Activity implements LocationListener {
 
         // Intro de arranque (solo al encender la radio)
         if (!introShown) {
+            int hh = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+            if (hh < 6 && getSharedPreferences("neon", MODE_PRIVATE).getBoolean("waNight", true)) {
+                final String hora = new SimpleDateFormat("HH:mm", ES).format(new Date());
+                handler.postDelayed(new Runnable() {
+                    @Override public void run() {
+                        String loc = "";
+                        try {
+                            Location l = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
+                            if (l != null) loc = "\nÚltima ubicación: " + Notifier.mapLink(l.getLatitude(), l.getLongitude());
+                        } catch (Exception ignored) { }
+                        Notifier.send(MainActivity.this, "\uD83D\uDEA8 La radio del coche se ha encendido a las " + hora + ". ¿Eres tú?" + loc);
+                    }
+                }, 20000);
+            }
             introShown = true;
             root.addView(new IntroView(this, "NEON", greeting().toUpperCase(ES)), new FrameLayout.LayoutParams(-1, -1));
             handler.postDelayed(new Runnable() {
@@ -363,6 +388,57 @@ public class MainActivity extends Activity implements LocationListener {
                 .putLong("tripMs", tripMs).putInt("tripMax", tripMax).apply();
     }
 
+    private static String weekKey() {
+        Calendar c = Calendar.getInstance();
+        c.setFirstDayOfWeek(Calendar.MONDAY);
+        return c.get(Calendar.YEAR) + "-" + c.get(Calendar.WEEK_OF_YEAR);
+    }
+
+    private void addWeek(float km, long ms, int kmh) {
+        String wk = weekKey();
+        SharedPreferences.Editor e = prefs.edit();
+        if (!wk.equals(prefs.getString("wkKey", ""))) {
+            e.putString("wkKey", wk).putFloat("wkKm", 0f).putLong("wkMs", 0).putInt("wkMax", 0).putInt("wkDays", 0).putString("wkLastDay", "");
+            e.apply();
+        }
+        e = prefs.edit();
+        e.putFloat("wkKm", prefs.getFloat("wkKm", 0f) + km);
+        e.putLong("wkMs", prefs.getLong("wkMs", 0) + ms);
+        if (kmh > prefs.getInt("wkMax", 0) && kmh < 260) e.putInt("wkMax", kmh);
+        if (!today().equals(prefs.getString("wkLastDay", ""))) {
+            e.putString("wkLastDay", today()).putInt("wkDays", prefs.getInt("wkDays", 0) + 1);
+        }
+        e.apply();
+    }
+
+    /** Cada minuto: aviso de aparcado, resumen semanal y reintento de la cola. */
+    private void whatsappTick() {
+        if (!Notifier.configured(this)) return;
+        long now = System.currentTimeMillis();
+        // Aparcado: parado 3 min tras haber conducido al menos 0,5 km
+        if (!parkSent && parkCandidate != null && now - lastMoving > 180000 && kmSinceParkMsg >= 0.5f) {
+            parkSent = true;
+            kmSinceParkMsg = 0f;
+            if (prefs.getBoolean("waParked", true)) {
+                String hora = new SimpleDateFormat("HH:mm", ES).format(new Date());
+                Notifier.send(this, "\uD83D\uDCCD Coche aparcado a las " + hora + "\n"
+                        + Notifier.mapLink(parkCandidate.getLatitude(), parkCandidate.getLongitude()));
+            }
+        }
+        // Resumen semanal: domingo desde las 20:00, una vez
+        Calendar c = Calendar.getInstance();
+        if (prefs.getBoolean("waWeekly", true) && c.get(Calendar.DAY_OF_WEEK) == Calendar.SUNDAY
+                && c.get(Calendar.HOUR_OF_DAY) >= 20 && !weekKey().equals(prefs.getString("wkSent", ""))
+                && weekKey().equals(prefs.getString("wkKey", ""))) {
+            prefs.edit().putString("wkSent", weekKey()).apply();
+            long min = prefs.getLong("wkMs", 0) / 60000;
+            Notifier.send(this, String.format(ES,
+                    "\uD83D\uDCCA *Resumen de la semana*\n\uD83D\uDE97 %.1f km\n\u23F1 %d h %02d min al volante\n\uD83D\uDCC5 %d días conduciendo\n\u26A1 Máxima: %d km/h\n\u2605 Misión cumplida, Edu.",
+                    prefs.getFloat("wkKm", 0f), min / 60, min % 60, prefs.getInt("wkDays", 0), prefs.getInt("wkMax", 0)));
+        }
+        Notifier.flush(this);
+    }
+
     private void updateStats() {
         long min = tripMs / 60000;
         statsText.setText(String.format(ES, "HOY  %.1f km  \u00B7  %d:%02d h  \u00B7  máx %d", tripKm, min / 60, min % 60, tripMax));
@@ -374,7 +450,11 @@ public class MainActivity extends Activity implements LocationListener {
         if (lastFix != null && kmh >= 3 && (!l.hasAccuracy() || l.getAccuracy() < 30)) {
             float d = lastFix.distanceTo(l);
             long dt = now - lastFixTime;
-            if (d < 200 && dt < 10000) { tripKm += d / 1000f; tripMs += dt; }
+            if (d < 200 && dt < 10000) {
+                tripKm += d / 1000f; tripMs += dt;
+                kmSinceParkMsg += d / 1000f;
+                addWeek(d / 1000f, dt, kmh);
+            }
         }
         lastFix = l;
         lastFixTime = now;
@@ -383,6 +463,8 @@ public class MainActivity extends Activity implements LocationListener {
             tripMax = kmh;
         }
         if (kmh >= 3) lastMoving = now;
+        if (kmh >= 10) { parkSent = false; parkCandidate = null; }
+        else if (!parkSent) parkCandidate = l;
         if (kmh > 10) setParked(false);
         if (kmh >= 130 && !warned) { warned = true; showBanner("\u26A0 Baja un poco, que hay radares", 0xFFFF2020); }
         if (kmh < 110) warned = false;
