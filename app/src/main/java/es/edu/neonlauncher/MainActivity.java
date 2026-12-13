@@ -3,11 +3,13 @@ package es.edu.neonlauncher;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ComponentName;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -16,6 +18,11 @@ import android.graphics.drawable.StateListDrawable;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
+import android.media.MediaMetadata;
+import android.media.session.MediaController;
+import android.media.session.MediaSessionManager;
+import android.media.session.PlaybackState;
+import android.provider.Settings;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -28,6 +35,12 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.List;
@@ -50,6 +63,11 @@ public class MainActivity extends Activity implements LocationListener {
     private SharedPreferences prefs;
     private TextView clock, date, speed;
     private Decor.StarsView stars;
+    private TextView weather, mTitle, mArtist;
+    private ImageView mArt, mPlay;
+    private MediaSessionManager msm;
+    private MediaController controller;
+    private long lastWeather = 0;
     private LocationManager lm;
     private final ImageView[] icons = new ImageView[SLOTS + 1];
     private final TextView[] labels = new TextView[SLOTS + 1];
@@ -57,6 +75,7 @@ public class MainActivity extends Activity implements LocationListener {
     private final Runnable clockTick = new Runnable() {
         @Override public void run() {
             updateClock();
+            if (System.currentTimeMillis() / 1000 % 60 == 0) maybeUpdateWeather();
             handler.postDelayed(this, 1000);
         }
     };
@@ -108,10 +127,19 @@ public class MainActivity extends Activity implements LocationListener {
         clock.setShadowLayer(dp(14), 0, 0, 0xFFFF2D95);
         left.addView(clock);
 
-        date = neonText(22, 0xFF2DE2E6);
+        LinearLayout dateRow = new LinearLayout(this);
+        dateRow.setOrientation(LinearLayout.HORIZONTAL);
+        dateRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-2, -2);
         dlp.topMargin = dp(4);
-        left.addView(date, dlp);
+        left.addView(dateRow, dlp);
+        date = neonText(22, 0xFF2DE2E6);
+        dateRow.addView(date);
+        weather = neonText(22, 0xFFFFD36B);
+        weather.setText("");
+        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(-2, -2);
+        wlp.leftMargin = dp(16);
+        dateRow.addView(weather, wlp);
 
         stars = new Decor.StarsView(this);
         LinearLayout.LayoutParams stlp = new LinearLayout.LayoutParams(dp(230), dp(40));
@@ -150,13 +178,227 @@ public class MainActivity extends Activity implements LocationListener {
         grid.addView(r1, new LinearLayout.LayoutParams(-1, 0, 1f));
         r1.addView(makeTile(0), new LinearLayout.LayoutParams(0, -1, 1.8f));
         r1.addView(makeTile(1), new LinearLayout.LayoutParams(0, -1, 1f));
+        FrameLayout mwrap = new FrameLayout(this);
+        FrameLayout.LayoutParams mflp = new FrameLayout.LayoutParams(-1, -1);
+        mflp.setMargins(dp(8), dp(4), dp(8), dp(4));
+        mwrap.addView(makeMusicBar(), mflp);
+        grid.addView(mwrap, new LinearLayout.LayoutParams(-1, 0, 0.55f));
         LinearLayout r2 = new LinearLayout(this);
         r2.setOrientation(LinearLayout.HORIZONTAL);
-        grid.addView(r2, new LinearLayout.LayoutParams(-1, 0, 1f));
+        grid.addView(r2, new LinearLayout.LayoutParams(-1, 0, 0.85f));
         for (int i = 2; i <= SLOTS; i++) {
             r2.addView(makeTile(i), new LinearLayout.LayoutParams(0, -1, 1f));
         }
         setContentView(root);
+        msm = (MediaSessionManager) getSystemService(MEDIA_SESSION_SERVICE);
+    }
+
+    // ---------- Música ----------
+    private View makeMusicBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(10), dp(6), dp(10), dp(6));
+        bar.setBackground(tileBg(0xFFFF2D95));
+
+        mArt = new ImageView(this);
+        mArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        mArt.setImageResource(android.R.drawable.ic_media_play);
+        mArt.setColorFilter(0xFFFF2D95);
+        bar.addView(mArt, new LinearLayout.LayoutParams(dp(56), dp(56)));
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setPadding(dp(12), 0, dp(8), 0);
+        mTitle = neonText(19, Color.WHITE);
+        mTitle.setShadowLayer(dp(8), 0, 0, 0xFFFF2D95);
+        mTitle.setSingleLine(true);
+        mTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        mArtist = neonText(15, 0xFF2DE2E6);
+        mArtist.setSingleLine(true);
+        mArtist.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        texts.addView(mTitle);
+        texts.addView(mArtist);
+        bar.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        bar.addView(mediaBtn(android.R.drawable.ic_media_previous, 0));
+        mPlay = mediaBtn(android.R.drawable.ic_media_play, 1);
+        bar.addView(mPlay);
+        bar.addView(mediaBtn(android.R.drawable.ic_media_next, 2));
+
+        bar.setClickable(true);
+        bar.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (!hasMediaAccess()) {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+                    } catch (Exception ignored) { }
+                } else if (controller != null) {
+                    Apps.launch(MainActivity.this, controller.getPackageName());
+                }
+            }
+        });
+        return bar;
+    }
+
+    private ImageView mediaBtn(int res, final int action) {
+        ImageView b = new ImageView(this);
+        b.setImageResource(res);
+        b.setColorFilter(Color.WHITE);
+        b.setPadding(dp(10), dp(10), dp(10), dp(10));
+        b.setClickable(true);
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (controller == null) return;
+                MediaController.TransportControls t = controller.getTransportControls();
+                if (action == 0) t.skipToPrevious();
+                else if (action == 2) t.skipToNext();
+                else {
+                    PlaybackState st = controller.getPlaybackState();
+                    if (st != null && st.getState() == PlaybackState.STATE_PLAYING) t.pause(); else t.play();
+                }
+            }
+        });
+        b.setLayoutParams(new LinearLayout.LayoutParams(dp(52), dp(52)));
+        return b;
+    }
+
+    private boolean hasMediaAccess() {
+        String s = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+        return s != null && s.contains(getPackageName());
+    }
+
+    private final MediaController.Callback mediaCb = new MediaController.Callback() {
+        @Override public void onMetadataChanged(MediaMetadata m) { updateMedia(); }
+        @Override public void onPlaybackStateChanged(PlaybackState st) { updateMedia(); }
+        @Override public void onSessionDestroyed() { setController(null); }
+    };
+
+    private final MediaSessionManager.OnActiveSessionsChangedListener sessionsCb =
+            new MediaSessionManager.OnActiveSessionsChangedListener() {
+                @Override public void onActiveSessionsChanged(List<MediaController> list) { pickController(list); }
+            };
+
+    private void attachMedia() {
+        if (!hasMediaAccess()) {
+            setController(null);
+            mTitle.setText("Toca para ver la música aquí");
+            mArtist.setText("Activa \"Neon Launcher (música)\" en Acceso a notificaciones");
+            return;
+        }
+        try {
+            ComponentName cn = new ComponentName(this, MediaListener.class);
+            msm.addOnActiveSessionsChangedListener(sessionsCb, cn);
+            pickController(msm.getActiveSessions(cn));
+        } catch (SecurityException e) {
+            setController(null);
+        }
+    }
+
+    private void detachMedia() {
+        try { msm.removeOnActiveSessionsChangedListener(sessionsCb); } catch (Exception ignored) { }
+        if (controller != null) controller.unregisterCallback(mediaCb);
+    }
+
+    private void pickController(List<MediaController> list) {
+        MediaController best = null;
+        if (list != null) {
+            for (MediaController c : list) {
+                PlaybackState st = c.getPlaybackState();
+                if (st != null && st.getState() == PlaybackState.STATE_PLAYING) { best = c; break; }
+            }
+            if (best == null && !list.isEmpty()) best = list.get(0);
+        }
+        setController(best);
+    }
+
+    private void setController(MediaController c) {
+        if (controller != null) controller.unregisterCallback(mediaCb);
+        controller = c;
+        if (controller != null) controller.registerCallback(mediaCb, handler);
+        updateMedia();
+    }
+
+    private void updateMedia() {
+        if (mTitle == null) return;
+        if (controller == null || controller.getMetadata() == null) {
+            if (hasMediaAccess()) {
+                mTitle.setText("Sin música");
+                mArtist.setText("Pon algo en CarPlay, Spotify o Bluetooth");
+            }
+            mArt.setImageResource(android.R.drawable.ic_media_play);
+            mArt.setColorFilter(0xFFFF2D95);
+            mPlay.setImageResource(android.R.drawable.ic_media_play);
+            return;
+        }
+        MediaMetadata m = controller.getMetadata();
+        String t = m.getString(MediaMetadata.METADATA_KEY_TITLE);
+        String a = m.getString(MediaMetadata.METADATA_KEY_ARTIST);
+        if (a == null) a = m.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST);
+        mTitle.setText(t != null ? t : "—");
+        mArtist.setText(a != null ? a : "");
+        Bitmap art = m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
+        if (art == null) art = m.getBitmap(MediaMetadata.METADATA_KEY_ART);
+        if (art == null) art = m.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
+        if (art != null) {
+            mArt.clearColorFilter();
+            mArt.setImageBitmap(art);
+        } else {
+            mArt.setImageResource(android.R.drawable.ic_media_play);
+            mArt.setColorFilter(0xFFFF2D95);
+        }
+        PlaybackState st = controller.getPlaybackState();
+        boolean playing = st != null && st.getState() == PlaybackState.STATE_PLAYING;
+        mPlay.setImageResource(playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play);
+    }
+
+    // ---------- Tiempo (Open-Meteo, sin clave) ----------
+    private void maybeUpdateWeather() {
+        long now = System.currentTimeMillis();
+        if (now - lastWeather < 30 * 60 * 1000L) return;
+        lastWeather = now;
+        double lat = 36.72, lon = -4.42; // Málaga por defecto
+        try {
+            Location l = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
+            if (l == null) l = lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
+            if (l != null) { lat = l.getLatitude(); lon = l.getLongitude(); }
+        } catch (Exception ignored) { }
+        final String url = String.format(Locale.US,
+                "https://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f&current=temperature_2m,weather_code&timezone=auto",
+                lat, lon);
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
+                    con.setConnectTimeout(8000);
+                    con.setReadTimeout(8000);
+                    BufferedReader br = new BufferedReader(new InputStreamReader(con.getInputStream(), "UTF-8"));
+                    StringBuilder sb = new StringBuilder();
+                    String line;
+                    while ((line = br.readLine()) != null) sb.append(line);
+                    br.close();
+                    JSONObject cur = new JSONObject(sb.toString()).getJSONObject("current");
+                    final int temp = (int) Math.round(cur.getDouble("temperature_2m"));
+                    final int code = cur.getInt("weather_code");
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() { weather.setText(weatherIcon(code) + " " + temp + "°"); }
+                    });
+                } catch (Exception e) {
+                    lastWeather = 0; // sin internet: se reintenta más tarde
+                }
+            }
+        }).start();
+    }
+
+    private static String weatherIcon(int c) {
+        if (c == 0) return "\u2600\uFE0F";            // sol
+        if (c <= 3) return "\u26C5";                    // nubes y sol
+        if (c == 45 || c == 48) return "\uD83C\uDF2B\uFE0F"; // niebla
+        if (c >= 51 && c <= 67) return "\uD83C\uDF27\uFE0F"; // lluvia
+        if (c >= 71 && c <= 77) return "\u2744\uFE0F";  // nieve
+        if (c >= 80 && c <= 82) return "\uD83C\uDF26\uFE0F"; // chubascos
+        if (c >= 95) return "\u26C8\uFE0F";             // tormenta
+        return "\u2601\uFE0F";
     }
 
     private View makeTile(final int i) {
@@ -316,10 +558,13 @@ public class MainActivity extends Activity implements LocationListener {
         handler.removeCallbacks(clockTick);
         handler.post(clockTick);
         startGps();
+        attachMedia();
+        maybeUpdateWeather();
     }
 
     @Override protected void onPause() {
         handler.removeCallbacks(clockTick);
+        detachMedia();
         try { lm.removeUpdates(this); } catch (Exception ignored) { }
         super.onPause();
     }
