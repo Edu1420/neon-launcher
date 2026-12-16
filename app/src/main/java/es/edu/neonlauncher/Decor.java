@@ -64,8 +64,11 @@ final class Decor {
     static class CrosshairView extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private int color = 0xFFFF2D95;
+        private String text = "0";
+        private final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         void setColor(int c) { if (c != color) { color = c; invalidate(); } }
+        void setText(String t) { if (!t.equals(text)) { text = t; invalidate(); } }
 
         CrosshairView(Context c) {
             super(c);
@@ -89,6 +92,19 @@ final class Decor {
             c.drawLine(cx, cy + r * 0.82f, cx, cy + r * 1.18f, p);
             c.drawLine(cx - r * 0.82f, cy, cx - r * 1.18f, cy, p);
             c.drawLine(cx + r * 0.82f, cy, cx + r * 1.18f, cy, p);
+
+            // Velocidad centrada dentro de la mira
+            tp.setTypeface(MainActivity.font());
+            tp.setTextAlign(Paint.Align.CENTER);
+            tp.setColor(color);
+            tp.setTextSize(r * 0.72f);
+            tp.setShadowLayer(r * 0.10f, 0, 0, color);
+            Paint.FontMetrics fm = tp.getFontMetrics();
+            float base = cy - (fm.ascent + fm.descent) / 2f - r * 0.08f;
+            c.drawText(text, cx, base, tp);
+            tp.setTextSize(r * 0.20f);
+            tp.setShadowLayer(r * 0.05f, 0, 0, color);
+            c.drawText("km/h", cx, cy + r * 0.52f, tp);
         }
     }
 

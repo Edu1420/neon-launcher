@@ -217,6 +217,7 @@ public class NeonBackgroundView extends View {
         float hz = h * 0.66f, cx = w * 0.40f;
 
         c.drawBitmap(staticLayer, 0, 0, null);
+        c.drawColor(0x33000000);
 
         // Rejilla neón animada sobre el suelo (las palmeras quedan semitapadas, da profundidad)
         line.setColor(gridColor);

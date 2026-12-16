@@ -119,7 +119,7 @@ public class MainActivity extends Activity implements LocationListener {
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
         t.setTextColor(color);
         t.setTypeface(font());
-        t.setShadowLayer(dp(10), 0, 0, color);
+        t.setShadowLayer(sp < 20 ? dp(3) : dp(10), 0, 0, color);
         t.setIncludeFontPadding(false);
         return t;
     }
@@ -143,7 +143,7 @@ public class MainActivity extends Activity implements LocationListener {
         left.setOrientation(LinearLayout.VERTICAL);
         left.setPadding(dp(26), dp(18), dp(18), dp(18));
         GradientDrawable panel = new GradientDrawable();
-        panel.setColor(0x5F0A0618);
+        panel.setColor(0xB00A0618);
         panel.setCornerRadius(dp(24));
         left.setBackground(panel);
         LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(0, -1, 1f);
@@ -179,7 +179,7 @@ public class MainActivity extends Activity implements LocationListener {
         stlp.topMargin = dp(10);
         left.addView(stars, stlp);
 
-        statsText = neonText(15, 0xFFB26BFF);
+        statsText = neonText(16, 0xFFE6DCFF);
         LinearLayout.LayoutParams sslp = new LinearLayout.LayoutParams(-2, -2);
         sslp.topMargin = dp(6);
         left.addView(statsText, sslp);
@@ -201,11 +201,11 @@ public class MainActivity extends Activity implements LocationListener {
         TextView kmh = neonText(18, 0xFFFF9E2C);
         kmh.setText("km/h");
         sp.addView(kmh);
-        sight.addView(sp, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
-        gauge.addView(sight, new LinearLayout.LayoutParams(dp(230), dp(230)));
+        gauge.addView(sight, new LinearLayout.LayoutParams(0, -1, 1f));
 
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(dp(56), dp(190));
-        alp.leftMargin = dp(18);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(dp(40), dp(150));
+        alp.leftMargin = dp(10);
+        alp.rightMargin = dp(6);
         gauge.addView(new Decor.AmmoView(this), alp);
 
         // Panel derecho: fila 1 = CarPlay grande + Mapa; fila 2 = Música, Radio, Ajustes, Apps
@@ -729,7 +729,7 @@ public class MainActivity extends Activity implements LocationListener {
 
     private Drawable tileBg(int color) {
         GradientDrawable normal = new GradientDrawable();
-        normal.setColor(0x690E0820);
+        normal.setColor(0xB80E0820);
         normal.setCornerRadius(dp(20));
         normal.setStroke(dp(2), color);
         GradientDrawable pressed = new GradientDrawable();
@@ -856,6 +856,7 @@ public class MainActivity extends Activity implements LocationListener {
         int kmh = l.hasSpeed() ? Math.round(l.getSpeed() * 3.6f) : 0;
         if (kmh < 2) kmh = 0;
         speed.setText(String.valueOf(kmh));
+        sightView.setText(String.valueOf(kmh));
         stars.setSpeed(kmh);
         int sc = speedColor(kmh);
         speed.setTextColor(sc);
@@ -866,5 +867,5 @@ public class MainActivity extends Activity implements LocationListener {
     }
     @Override public void onStatusChanged(String p, int s, Bundle e) { }
     @Override public void onProviderEnabled(String p) { }
-    @Override public void onProviderDisabled(String p) { speed.setText("--"); }
+    @Override public void onProviderDisabled(String p) { speed.setText("--"); sightView.setText("--"); }
 }
