@@ -19,9 +19,22 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
-/** Ajustes: avisos por WhatsApp. */
+/** Ajustes: avisos por WhatsApp y arranque. */
 public class SettingsActivity extends Activity {
     private SharedPreferences prefs;
+    private final SharedPreferences.OnSharedPreferenceChangeListener listener =
+            new SharedPreferences.OnSharedPreferenceChangeListener() {
+                @Override public void onSharedPreferenceChanged(SharedPreferences p, String key) {
+                    if (!"autoOpen".equals(key)) return;
+                    if (p.getBoolean(key, true)) KeepService.start(SettingsActivity.this);
+                    else stopService(new android.content.Intent(SettingsActivity.this, KeepService.class));
+                }
+            };
+
+    @Override protected void onDestroy() {
+        prefs.unregisterOnSharedPreferenceChangeListener(listener);
+        super.onDestroy();
+    }
 
     int dp(float v) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
@@ -69,9 +82,17 @@ public class SettingsActivity extends Activity {
         return s;
     }
 
+    LinearLayout.LayoutParams lpTop() {
+        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-2, -2);
+        l.topMargin = dp(22);
+        return l;
+    }
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         prefs = Notifier.prefs(this);
+        // al cambiar el interruptor de arranque, arrancar/parar el servicio
+        prefs.registerOnSharedPreferenceChangeListener(listener);
 
         FrameLayout root = new FrameLayout(this);
         root.addView(new NeonBackgroundView(this), new FrameLayout.LayoutParams(-1, -1));
@@ -141,6 +162,35 @@ public class SettingsActivity extends Activity {
         col.addView(toggle("📍 Dónde he aparcado (al quedarse parado tras conducir)", "waParked", true));
         col.addView(toggle("🚨 Alerta si la radio se enciende de madrugada (0–6 h)", "waNight", true));
         col.addView(toggle("📊 Resumen semanal (domingo por la noche)", "waWeekly", true));
+
+        col.addView(label("ARRANQUE", 24, 0xFF2DE2E6), lpTop());
+        col.addView(toggle("\uD83D\uDE80 Abrir Neon solo al encender la radio", "autoOpen", true));
+        Button perm = new Button(this);
+        perm.setText("Dar permiso para abrirse solo (mostrar sobre otras apps)");
+        perm.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try {
+                    startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            android.net.Uri.parse("package:" + getPackageName())));
+                } catch (Exception e) {
+                    Toast.makeText(SettingsActivity.this, "Búscalo en Ajustes → Apps → Neon Launcher → Mostrar sobre otras apps", Toast.LENGTH_LONG).show();
+                }
+            }
+        });
+        col.addView(perm);
+        Button home = new Button(this);
+        home.setText("Elegir Neon como pantalla de inicio");
+        home.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try {
+                    startActivity(new android.content.Intent(android.provider.Settings.ACTION_HOME_SETTINGS));
+                } catch (Exception e) {
+                    try { startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)); }
+                    catch (Exception e2) { Toast.makeText(SettingsActivity.this, "Ajustes → Aplicaciones → Apps predeterminadas → App de inicio", Toast.LENGTH_LONG).show(); }
+                }
+            }
+        });
+        col.addView(home);
 
         TextView foot = label("Abre esta pantalla manteniendo pulsado el reloj.", 14, 0xFF9999CC);
         foot.setShadowLayer(0, 0, 0, 0);

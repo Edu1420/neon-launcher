@@ -292,6 +292,7 @@ public class MainActivity extends Activity implements LocationListener {
         msm = (MediaSessionManager) getSystemService(MEDIA_SESSION_SERVICE);
         loadTrip();
         updateStats();
+        KeepService.start(this);
     }
 
     // ---------- v3: saludo, banner, aparcado, trayecto, neón ----------
