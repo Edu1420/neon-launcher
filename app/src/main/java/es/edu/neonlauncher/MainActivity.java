@@ -89,6 +89,12 @@ public class MainActivity extends Activity implements LocationListener {
     private Location parkCandidate;
     private float kmSinceParkMsg = 0f;
     private boolean parkSent = true;
+    // v7 LEDs
+    private LedController led;
+    private String lastSongKey = "";
+    private TextView ledStatus;
+    private final View[] ledDots = new View[11];
+    static final int[] LED_COLORS = {0xFF2D95, 0xB26BFF, 0x3D4BFF, 0x2DE2E6, 0x2DFF6B, 0xF9F871, 0xFF9E2C, 0xFF2020, 0xFFFFFF};
     private LocationManager lm;
     private final ImageView[] icons = new ImageView[SLOTS + 1];
     private final TextView[] labels = new TextView[SLOTS + 1];
@@ -207,6 +213,8 @@ public class MainActivity extends Activity implements LocationListener {
         alp.leftMargin = dp(10);
         alp.rightMargin = dp(6);
         gauge.addView(new Decor.AmmoView(this), alp);
+
+        left.addView(makeLedRow(), new LinearLayout.LayoutParams(-1, dp(40)));
 
         // Panel derecho: fila 1 = CarPlay grande + Mapa; fila 2 = Música, Radio, Ajustes, Apps
         LinearLayout grid = new LinearLayout(this);
@@ -473,6 +481,116 @@ public class MainActivity extends Activity implements LocationListener {
         if (now / 30000 != (now - 1000) / 30000) saveTrip();
     }
 
+    // ---------- LEDs ----------
+    private View makeLedRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        ledStatus = neonText(14, 0xFF777799);
+        ledStatus.setText("LED \u25CF");
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, -2);
+        sl.rightMargin = dp(6);
+        row.addView(ledStatus, sl);
+        for (int i = 0; i < LED_COLORS.length; i++) {
+            final int col = LED_COLORS[i];
+            final int idx = i;
+            View dot = new View(this);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(26), 1f);
+            lp.setMargins(dp(2), 0, dp(2), 0);
+            dot.setLayoutParams(lp);
+            dot.setClickable(true);
+            dot.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    prefs.edit().putString("ledMode", "manual").putInt("ledColor", col).putInt("ledSel", idx).apply();
+                    led.setColor(col);
+                    paintLedDots();
+                }
+            });
+            ledDots[i] = dot;
+            row.addView(dot);
+        }
+        // AUTO (color de la carátula) y apagar
+        TextView auto = neonText(13, Color.WHITE);
+        auto.setText("AUTO");
+        auto.setGravity(Gravity.CENTER);
+        auto.setClickable(true);
+        auto.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                prefs.edit().putString("ledMode", "auto").putInt("ledSel", 9).apply();
+                applyAutoLed();
+                paintLedDots();
+            }
+        });
+        LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(0, dp(26), 1.6f);
+        al.setMargins(dp(2), 0, dp(2), 0);
+        auto.setLayoutParams(al);
+        ledDots[9] = auto;
+        row.addView(auto);
+        TextView offB = neonText(13, 0xFF9999BB);
+        offB.setText("OFF");
+        offB.setGravity(Gravity.CENTER);
+        offB.setClickable(true);
+        offB.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                prefs.edit().putString("ledMode", "off").putInt("ledSel", 10).apply();
+                led.off();
+                paintLedDots();
+            }
+        });
+        LinearLayout.LayoutParams ol = new LinearLayout.LayoutParams(0, dp(26), 1.4f);
+        ol.setMargins(dp(2), 0, dp(2), 0);
+        offB.setLayoutParams(ol);
+        ledDots[10] = offB;
+        row.addView(offB);
+
+        led = LedController.get(this);
+        led.setListener(new LedController.Listener() {
+            @Override public void onLedState(boolean c) {
+                ledStatus.setTextColor(c ? 0xFF2DFF6B : 0xFF777799);
+                ledStatus.setShadowLayer(dp(3), 0, 0, c ? 0xFF2DFF6B : 0x00000000);
+                if (c && "auto".equals(prefs.getString("ledMode", "manual"))) applyAutoLed();
+            }
+        });
+        paintLedDots();
+        return row;
+    }
+
+    private void paintLedDots() {
+        int sel = prefs.getInt("ledSel", -1);
+        for (int i = 0; i < ledDots.length; i++) {
+            GradientDrawable g = new GradientDrawable();
+            g.setCornerRadius(dp(13));
+            if (i < LED_COLORS.length) {
+                g.setColor(0xFF000000 | LED_COLORS[i]);
+                g.setStroke(dp(i == sel ? 3 : 1), i == sel ? Color.WHITE : 0x66FFFFFF);
+            } else {
+                g.setColor(i == sel ? 0x99FF2D95 : 0x55120A26);
+                g.setStroke(dp(i == sel ? 2 : 1), i == sel ? Color.WHITE : 0x66FFFFFF);
+            }
+            ledDots[i].setBackground(g);
+        }
+    }
+
+    private void applyAutoLed() {
+        if (!"auto".equals(prefs.getString("ledMode", "manual"))) return;
+        Bitmap art = null;
+        if (controller != null && controller.getMetadata() != null) {
+            MediaMetadata m = controller.getMetadata();
+            art = m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
+            if (art == null) art = m.getBitmap(MediaMetadata.METADATA_KEY_ART);
+            if (art == null) art = m.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
+        }
+        int c = art != null ? LedController.dominantColor(art) : 0xFF2D95;
+        led.setColor(c);
+        bg.setGridColor(0xFF000000 | c);
+    }
+
+    private boolean hasBlePermission() {
+        if (Build.VERSION.SDK_INT < 31) return true;
+        return checkSelfPermission("android.permission.BLUETOOTH_CONNECT") == PackageManager.PERMISSION_GRANTED
+                && checkSelfPermission("android.permission.BLUETOOTH_SCAN") == PackageManager.PERMISSION_GRANTED;
+    }
+
     // ---------- Música ----------
     private View makeMusicBar() {
         LinearLayout bar = new LinearLayout(this);
@@ -627,6 +745,8 @@ public class MainActivity extends Activity implements LocationListener {
             mArt.setImageResource(android.R.drawable.ic_media_play);
             mArt.setColorFilter(0xFFFF2D95);
         }
+        String key = t + "|" + a;
+        if (!key.equals(lastSongKey)) { lastSongKey = key; applyAutoLed(); }
         PlaybackState st = controller.getPlaybackState();
         boolean playing = st != null && st.getState() == PlaybackState.STATE_PLAYING;
         mPlay.setImageResource(playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play);
@@ -818,17 +938,26 @@ public class MainActivity extends Activity implements LocationListener {
     private void startGps() {
         if (Build.VERSION.SDK_INT >= 23
                 && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION}, 1);
+            if (Build.VERSION.SDK_INT >= 31) {
+                requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION,
+                        "android.permission.BLUETOOTH_SCAN", "android.permission.BLUETOOTH_CONNECT"}, 1);
+            } else {
+                requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION}, 1);
+            }
             return;
         }
         try {
             lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0, this);
         } catch (Exception ignored) { }
+        if (hasBlePermission()) led.start();
+        else if (Build.VERSION.SDK_INT >= 31) requestPermissions(new String[]{"android.permission.BLUETOOTH_SCAN", "android.permission.BLUETOOTH_CONNECT"}, 2);
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
         super.onRequestPermissionsResult(code, perms, res);
+        if (code == 2) { if (hasBlePermission()) led.start(); return; }
         if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) startGps();
     }
 
