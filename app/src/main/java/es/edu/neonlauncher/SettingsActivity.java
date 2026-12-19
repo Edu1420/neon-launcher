@@ -192,6 +192,16 @@ public class SettingsActivity extends Activity {
         });
         col.addView(home);
 
+        col.addView(label("DASHCAM", 24, 0xFFFF9E2C), lpTop());
+        Button probe = new Button(this);
+        probe.setText("\uD83D\uDD0D Detective de dashcam (buscar el vídeo)");
+        probe.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new android.content.Intent(SettingsActivity.this, CameraProbeActivity.class));
+            }
+        });
+        col.addView(probe);
+
         TextView foot = label("Abre esta pantalla manteniendo pulsado el reloj.", 14, 0xFF9999CC);
         foot.setShadowLayer(0, 0, 0, 0);
         foot.setGravity(Gravity.START);
