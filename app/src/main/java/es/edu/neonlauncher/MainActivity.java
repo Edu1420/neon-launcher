@@ -197,6 +197,10 @@ public class MainActivity extends Activity implements LocationListener {
 
         FrameLayout sight = new FrameLayout(this);
         sightView = new Decor.CrosshairView(this);
+        sightView.setClickable(true);
+        sightView.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, SpeedoActivity.class)); }
+        });
         sight.addView(sightView, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout sp = new LinearLayout(this);
         sp.setOrientation(LinearLayout.VERTICAL);
@@ -963,6 +967,8 @@ public class MainActivity extends Activity implements LocationListener {
 
     @Override protected void onResume() {
         super.onResume();
+        loadTrip();
+        updateStats();
         refreshTiles();
         handler.removeCallbacks(clockTick);
         handler.post(clockTick);

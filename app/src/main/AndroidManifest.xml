@@ -56,6 +56,12 @@
             android:screenOrientation="sensorLandscape" />
 
         <activity
+            android:name=".SpeedoActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
+            android:screenOrientation="sensorLandscape" />
+
+        <activity
             android:name=".CameraProbeActivity"
             android:exported="false"
             android:screenOrientation="sensorLandscape" />
