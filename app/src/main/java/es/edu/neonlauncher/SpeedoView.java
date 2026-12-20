@@ -57,7 +57,9 @@ public class SpeedoView extends View {
     int limit = -1, alt = 0;
     float[] routeX, routeY;
     void setSong(String s) { song = s == null ? "" : s; }
-    void setLimit(int l) { limit = l; }
+    boolean limitApprox = false;
+    void setLimit(int l) { limit = l; limitApprox = false; }
+    void setLimit(int l, boolean approx) { limit = l; limitApprox = approx; }
     void setAlt(int a) { alt = a; }
     void setRoute(float[] xs, float[] ys) { routeX = xs; routeY = ys; }
 
@@ -84,7 +86,7 @@ public class SpeedoView extends View {
         shownHeading = (shownHeading + dh * 0.15f + 360f) % 360f;
 
         int w = getWidth(), h0 = getHeight();
-        boolean narrow = splitMode && w < h0 * 1.3f; // solo en pantalla dividida           // media pantalla: se dibuja en una franja centrada
+        boolean narrow = splitMode && w < h0 * 1.3f && theme != COCKPIT; // solo en pantalla dividida           // media pantalla: se dibuja en una franja centrada
         int h = narrow ? (int) Math.min(h0, w / 1.15f) : h0;
         bgNow = weatherBg && theme != CLIMA && theme != COCKPIT && theme != 3;
         narrowNow = narrow;
@@ -728,59 +730,71 @@ public class SpeedoView extends View {
 
     private void limitBadge(Canvas c, float cx, float cy, float r) {
         if (limit <= 0) return;
-        p.reset(); p.setAntiAlias(true); p.setColor(0xFFFFFFFF); c.drawCircle(cx, cy, r, p);
-        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(r * 0.18f); p.setColor(0xFFE0302A); c.drawCircle(cx, cy, r * 0.88f, p);
+        p.reset(); p.setAntiAlias(true); p.setColor(limitApprox ? 0xD9FFFFFF : 0xFFFFFFFF); c.drawCircle(cx, cy, r, p);
+        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(r * 0.18f); p.setColor(limitApprox ? 0xFFE89A93 : 0xFFE0302A);
+        if (limitApprox) p.setPathEffect(new android.graphics.DashPathEffect(new float[]{r * 0.35f, r * 0.2f}, 0));   // aproximado: borde discontinuo
+        c.drawCircle(cx, cy, r * 0.88f, p);
+        p.setPathEffect(null);
         text(c, String.valueOf(limit), cx, cy + r * 0.32f, r * (limit >= 100 ? 0.75f : 0.9f), 0xFF111111, boldUp, Paint.Align.CENTER, 0);
     }
 
     // ---------------- 11 COCKPIT (mapa detrás) ----------------
     private void cockpit(Canvas c, int w, int h) {
-        // arriba algo más oscuro para leer la hora y el tiempo sobre el cielo
+        boolean half = w < h * 1.3f;   // pantalla dividida con CarPlay
         p.reset();
-        p.setShader(new LinearGradient(0, 0, 0, h * 0.22f, 0x59000000, 0x00000000, Shader.TileMode.CLAMP));
-        c.drawRect(0, 0, w, h * 0.22f, p);
+        p.setShader(new LinearGradient(0, 0, 0, h * 0.16f, 0x59000000, 0x00000000, Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, w, h * 0.16f, p);
         p.setShader(null);
-        // tu coche sobre el mapa (el mapa va de 0,36h al final; su centro queda en 0,68h)
+        // tu coche, pequeño, en el centro del mapa (0,68 de alto): se ve más carretera por delante
         if (carTop != null) {
-            float ch = h * 0.26f, cw = ch * carTop.getWidth() / carTop.getHeight();
+            float ch = h * (half ? 0.12f : 0.13f), cw = ch * carTop.getWidth() / carTop.getHeight();
             float cx = w / 2f, cy = h * 0.68f;
             p.reset(); p.setAntiAlias(true);
-            p.setShader(new android.graphics.RadialGradient(cx, cy + ch * 0.05f, ch * 0.55f, 0x8C000000, 0x00000000, Shader.TileMode.CLAMP));
-            c.save(); c.scale(1f, 0.7f, cx, cy); c.drawCircle(cx, cy, ch * 0.6f, p); c.restore();
+            p.setShader(new android.graphics.RadialGradient(cx, cy + ch * 0.05f, ch * 0.6f, 0x80000000, 0x00000000, Shader.TileMode.CLAMP));
+            c.drawCircle(cx, cy, ch * 0.6f, p);
             p.setShader(null);
             rf.set(cx - cw / 2, cy - ch / 2, cx + cw / 2, cy + ch / 2);
             c.drawBitmap(carTop, null, rf, new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG));
         }
-        int back = 0x9E0F1721;   // fondo oscuro detrás de los datos (sobre todo con el mapa claro de día)
+        int back = 0xA60F1721;
         String temp = Float.isNaN(wTemp) ? "" : Math.round(wTemp) + "°  " + Wx.desc(Wx.codeNow());
-        text(c, time(), w * 0.04f, h * 0.085f, h * 0.05f, 0xFFFFFFFF, thin, Paint.Align.LEFT, 0);
-        text(c, temp, w * 0.96f, h * 0.085f, h * 0.04f, 0xFFFFFFFF, thin, Paint.Align.RIGHT, 0);
+        float top = half ? h * 0.072f : h * 0.085f;
+        text(c, time(), half ? 24 : w * 0.04f, top, h * (half ? 0.047f : 0.05f), 0xFFFFFFFF, thin, Paint.Align.LEFT, 0);
+        text(c, temp, half ? w - 24 : w * 0.96f, top, h * (half ? 0.034f : 0.04f), 0xFFFFFFFF, thin, Paint.Align.RIGHT, 0);
         // velocidad
-        float r = h * 0.18f, lx = w * 0.14f, ly = h * 0.76f;
+        float r = h * (half ? 0.13f : 0.18f), lx = half ? w * 0.24f : w * 0.14f, ly = half ? h * 0.83f : h * 0.76f;
         p.reset(); p.setAntiAlias(true); p.setColor(back);
-        c.drawCircle(lx, ly, r * 1.12f, p);
+        c.drawCircle(lx, ly, r * 1.13f, p);
         boolean over = limit > 0 && shown > limit + 3;
-        ring(c, lx, ly, r, shown / 200f, over ? 0xFFFF5A4A : ICE, h * 0.012f);
+        ring(c, lx, ly, r, shown / 200f, over ? 0xFFFF5A4A : ICE, h * (half ? 0.01f : 0.012f));
         text(c, String.valueOf(Math.round(shown)), lx, ly + r * 0.25f, r * 0.72f, 0xFFFFFFFF, thin, Paint.Align.CENTER, 0);
-        text(c, "km/h", lx, ly + r * 0.55f, r * 0.16f, 0xFFC9D2DC, thin, Paint.Align.CENTER, 0);
-        limitBadge(c, lx + r * 1.25f, ly - r * 0.75f, r * 0.28f);
-        // viaje (en lugar de la brújula)
-        float mw = w * 0.25f, mh = h * 0.30f, mx = w * 0.96f - mw, my = h * 0.62f;
+        text(c, "km/h", lx, ly + r * 0.56f, r * 0.16f, 0xFFC9D2DC, thin, Paint.Align.CENTER, 0);
+        limitBadge(c, lx + r * 1.22f, ly - r * 0.82f, r * 0.29f);
+        // viaje
+        float mw, mh, mx, my;
+        if (half) { mw = w * 0.44f; mh = h * 0.22f; mx = w * 0.52f; my = h * 0.72f; }
+        else { mw = w * 0.25f; mh = h * 0.30f; mx = w * 0.96f - mw; my = h * 0.62f; }
         rf.set(mx, my, mx + mw, my + mh);
         p.reset(); p.setAntiAlias(true); p.setColor(back);
-        c.drawRoundRect(rf, h * 0.035f, h * 0.035f, p);
+        c.drawRoundRect(rf, h * 0.03f, h * 0.03f, p);
         p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(1.2f); p.setColor(0x33FFFFFF);
-        c.drawRoundRect(rf, h * 0.035f, h * 0.035f, p);
+        c.drawRoundRect(rf, h * 0.03f, h * 0.03f, p);
         p.setStyle(Paint.Style.FILL);
-        float u = mh / 216f;   // unidades del diseño
-        text(c, "VIAJE", mx + 22 * u, my + 34 * u, 15 * u, 0xFF9AA6B2, thin, Paint.Align.LEFT, 0);
-        text(c, drive(), mx + 22 * u, my + 92 * u, 58 * u, 0xFFFFFFFF, thin, Paint.Align.LEFT, 0);
-        text(c, kmS() + " km", mx + mw - 22 * u, my + 70 * u, 26 * u, 0xFFFFFFFF, thin, Paint.Align.RIGHT, 0);
-        text(c, "hoy", mx + mw - 22 * u, my + 92 * u, 15 * u, 0xFFC9D2DC, thin, Paint.Align.RIGHT, 0);
-        p.setColor(0x26FFFFFF); c.drawRect(mx + 22 * u, my + 112 * u, mx + mw - 22 * u, my + 113 * u, p);
-        text(c, "Media " + avg(), mx + 22 * u, my + 148 * u, 18 * u, 0xFFFFFFFF, thin, Paint.Align.LEFT, 0);
-        text(c, "Máx " + max, mx + mw / 2 + 10 * u, my + 148 * u, 18 * u, 0xFFFFFFFF, thin, Paint.Align.LEFT, 0);
-        text(c, "Altitud " + alt + " m", mx + 22 * u, my + 178 * u, 15 * u, 0xFFC9D2DC, thin, Paint.Align.LEFT, 0);
+        float u = mh / (half ? 158f : 216f);
+        text(c, "VIAJE", mx + 18 * u, my + 30 * u, 14 * u, 0xFF9AA6B2, thin, Paint.Align.LEFT, 0);
+        if (half) {
+            text(c, drive(), mx + 18 * u, my + 82 * u, 46 * u, 0xFFFFFFFF, thin, Paint.Align.LEFT, 0);
+            text(c, kmS() + " km", mx + mw - 18 * u, my + 64 * u, 21 * u, 0xFFFFFFFF, thin, Paint.Align.RIGHT, 0);
+            text(c, "Media " + avg() + " · Máx " + max, mx + 18 * u, my + mh - 18 * u, 15 * u, 0xFFC9D2DC, thin, Paint.Align.LEFT, 0);
+        } else {
+            text(c, drive(), mx + 22 * u, my + 92 * u, 58 * u, 0xFFFFFFFF, thin, Paint.Align.LEFT, 0);
+            text(c, kmS() + " km", mx + mw - 22 * u, my + 70 * u, 26 * u, 0xFFFFFFFF, thin, Paint.Align.RIGHT, 0);
+            text(c, "hoy", mx + mw - 22 * u, my + 92 * u, 15 * u, 0xFFC9D2DC, thin, Paint.Align.RIGHT, 0);
+            p.setColor(0x26FFFFFF); c.drawRect(mx + 22 * u, my + 112 * u, mx + mw - 22 * u, my + 113 * u, p);
+            text(c, "Media " + avg(), mx + 22 * u, my + 148 * u, 18 * u, 0xFFFFFFFF, thin, Paint.Align.LEFT, 0);
+            text(c, "Máx " + max, mx + mw / 2 + 10 * u, my + 148 * u, 18 * u, 0xFFFFFFFF, thin, Paint.Align.LEFT, 0);
+            text(c, "Altitud " + alt + " m", mx + 22 * u, my + 178 * u, 15 * u, 0xFFC9D2DC, thin, Paint.Align.LEFT, 0);
+        }
     }
 
     // ---------------- 12 HYPERCAR ----------------

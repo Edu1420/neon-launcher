@@ -26,6 +26,7 @@ public class SplitService extends AccessibilityService {
         busyUntil = System.currentTimeMillis() + 8000;
         Intent sp = new Intent(s, SpeedoActivity.class);
         sp.putExtra("splitNav", navPkg);
+        sp.putExtra("theme", SpeedoView.COCKPIT);   // a media pantalla, el Audi junto al CarPlay
         sp.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         s.startActivity(sp);
     }

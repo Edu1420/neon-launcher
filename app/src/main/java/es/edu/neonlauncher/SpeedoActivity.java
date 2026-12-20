@@ -212,10 +212,12 @@ public class SpeedoActivity extends Activity implements LocationListener {
         if (clima) {
             lp.width = getWindow().getDecorView().getWidth() > 0 ? getWindow().getDecorView().getWidth() / 2 : getResources().getDisplayMetrics().widthPixels / 2;
             lp.gravity = android.view.Gravity.END;
-            lp.topMargin = 0;
+            lp.topMargin = 0; lp.height = -1;
         } else {
             lp.width = -1; lp.gravity = android.view.Gravity.NO_GRAVITY;
-            lp.topMargin = cockpit ? (int) (H * 0.36f) : 0;   // Audi: el mapa es el "suelo" bajo el cielo
+            // Audi: el mapa empieza en 0,16 y baja más allá del borde, para que el coche (centro del mapa) quede en 0,68
+            lp.topMargin = cockpit ? (int) (H * 0.16f) : 0;
+            lp.height = cockpit ? (int) (H * 1.04f) : -1;
         }
         mapBox.setLayoutParams(lp);
         mapBox.fade = cockpit;
@@ -246,7 +248,7 @@ public class SpeedoActivity extends Activity implements LocationListener {
             if (!fade || getHeight() == 0) { super.dispatchDraw(c); return; }
             int l = c.saveLayer(0, 0, getWidth(), getHeight(), null);
             super.dispatchDraw(c);
-            mp.setShader(new android.graphics.LinearGradient(0, 0, 0, getHeight() * 0.38f, 0x00000000, 0xF5000000, android.graphics.Shader.TileMode.CLAMP));
+            mp.setShader(new android.graphics.LinearGradient(0, 0, 0, getHeight() * 0.19f, 0x00000000, 0xF5000000, android.graphics.Shader.TileMode.CLAMP));
             c.drawRect(0, 0, getWidth(), getHeight(), mp);
             c.restoreToCount(l);
         }
@@ -287,6 +289,8 @@ public class SpeedoActivity extends Activity implements LocationListener {
         } catch (Exception ignored) { }
         h.post(weatherTick);
         h.post(songTick);
+        int wantTheme = getIntent().getIntExtra("theme", -1);
+        if (wantTheme >= 0) { getIntent().removeExtra("theme"); v.setTheme(wantTheme); updateMapVisibility(); }
         String nav = getIntent().getStringExtra("splitNav");
         if (nav != null) {
             getIntent().removeExtra("splitNav");
@@ -336,37 +340,88 @@ public class SpeedoActivity extends Activity implements LocationListener {
     };
 
     // ---------- límite de velocidad de la vía (OpenStreetMap) ----------
+    private static final String[] OVERPASS = {
+            "https://overpass-api.de/api/interpreter",
+            "https://overpass.kumi.systems/api/interpreter",
+            "https://maps.mail.ru/osm/tools/overpass/api/interpreter"};
+    private int overpassIdx = 0;
+
     private void checkLimit(final Location l) {
         long now = System.currentTimeMillis();
-        if (lastLimitAt != null && l.distanceTo(lastLimitAt) < 120 && now - lastLimitT < 30000) return;
-        if (now - lastLimitT < 6000) return;
+        if (lastLimitAt != null && l.distanceTo(lastLimitAt) < 100 && now - lastLimitT < 30000) return;
+        if (now - lastLimitT < 5000) return;
         lastLimitAt = l; lastLimitT = now;
+        final double lat = l.getLatitude(), lon = l.getLongitude();
+        final float bearing = l.hasBearing() ? l.getBearing() : -1;
         final String q = String.format(Locale.US,
-                "[out:json][timeout:6];way(around:20,%.6f,%.6f)[highway][maxspeed];out tags 3;", l.getLatitude(), l.getLongitude());
+                "[out:json][timeout:8];way(around:30,%.6f,%.6f)[highway~\"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$\"];out tags geom;",
+                lat, lon);
         new Thread(new Runnable() {
             @Override public void run() {
-                try {
-                    HttpURLConnection con = (HttpURLConnection) new URL("https://overpass-api.de/api/interpreter?data=" + java.net.URLEncoder.encode(q, "UTF-8")).openConnection();
-                    con.setConnectTimeout(7000); con.setReadTimeout(8000);
-                    con.setRequestProperty("User-Agent", "EduDrive/15");
-                    BufferedReader br = new BufferedReader(new InputStreamReader(con.getInputStream(), "UTF-8"));
-                    StringBuilder sb = new StringBuilder(); String line;
-                    while ((line = br.readLine()) != null) sb.append(line);
-                    br.close();
-                    org.json.JSONArray els = new JSONObject(sb.toString()).getJSONArray("elements");
-                    int lim = -1;
-                    for (int i = 0; i < els.length() && lim < 0; i++) {
-                        String ms = els.getJSONObject(i).getJSONObject("tags").optString("maxspeed", "");
-                        String digits = ms.replaceAll("[^0-9]", "");
-                        if (!digits.isEmpty()) { lim = Integer.parseInt(digits); if (ms.contains("mph")) lim = Math.round(lim * 1.609f); }
-                        else if (ms.equals("ES:urban")) lim = 50;
-                        else if (ms.equals("ES:living_street")) lim = 20;
-                    }
-                    final int f = lim;
-                    h.post(new Runnable() { @Override public void run() { v.setLimit(f); } });
-                } catch (Exception e) { lastLimitT = 0; }
+                for (int tries = 0; tries < OVERPASS.length; tries++) {
+                    String server = OVERPASS[overpassIdx % OVERPASS.length];
+                    try {
+                        HttpURLConnection con = (HttpURLConnection) new URL(server + "?data=" + java.net.URLEncoder.encode(q, "UTF-8")).openConnection();
+                        con.setConnectTimeout(6000); con.setReadTimeout(9000);
+                        con.setRequestProperty("User-Agent", "EduDrive/18 (uso personal)");
+                        if (con.getResponseCode() != 200) throw new Exception("http " + con.getResponseCode());
+                        BufferedReader br = new BufferedReader(new InputStreamReader(con.getInputStream(), "UTF-8"));
+                        StringBuilder sb = new StringBuilder(); String line;
+                        while ((line = br.readLine()) != null) sb.append(line);
+                        br.close();
+                        final int[] res = pickLimit(new JSONObject(sb.toString()).getJSONArray("elements"), lat, lon, bearing);
+                        h.post(new Runnable() { @Override public void run() { v.setLimit(res[0], res[1] == 1); } });
+                        return;
+                    } catch (Exception e) { overpassIdx++; }
+                }
+                lastLimitT = 0;   // ninguno contestó: se reintenta en el siguiente punto
             }
         }).start();
+    }
+
+    /** Elige la vía por la que vas (la más cercana y con la misma dirección) y su límite. {límite, 1 si es deducido}. */
+    private static int[] pickLimit(org.json.JSONArray els, double lat, double lon, float bearing) throws Exception {
+        double best = 1e9; org.json.JSONObject bestTags = null;
+        double kx = 111320 * Math.cos(Math.toRadians(lat)), ky = 110540;
+        for (int i = 0; i < els.length(); i++) {
+            org.json.JSONObject e = els.getJSONObject(i);
+            org.json.JSONArray g = e.optJSONArray("geometry");
+            if (g == null || g.length() < 2) continue;
+            for (int k = 0; k + 1 < g.length(); k++) {
+                double x1 = (g.getJSONObject(k).getDouble("lon") - lon) * kx, y1 = (g.getJSONObject(k).getDouble("lat") - lat) * ky;
+                double x2 = (g.getJSONObject(k + 1).getDouble("lon") - lon) * kx, y2 = (g.getJSONObject(k + 1).getDouble("lat") - lat) * ky;
+                double dx = x2 - x1, dy = y2 - y1, len2 = dx * dx + dy * dy;
+                double t = len2 > 0 ? Math.max(0, Math.min(1, -(x1 * dx + y1 * dy) / len2)) : 0;
+                double px = x1 + t * dx, py = y1 + t * dy, dist = Math.sqrt(px * px + py * py);
+                double score = dist;
+                if (bearing >= 0 && len2 > 1) {
+                    double segB = (Math.toDegrees(Math.atan2(dx, dy)) + 360) % 360;
+                    double diff = Math.abs(segB - bearing) % 360; if (diff > 180) diff = 360 - diff;
+                    if (!"yes".equals(e.getJSONObject("tags").optString("oneway"))) diff = Math.min(diff, 180 - diff);
+                    score += diff * 0.4;   // 10° de diferencia pesan como 4 m
+                }
+                if (score < best) { best = score; bestTags = e.getJSONObject("tags"); }
+            }
+        }
+        if (bestTags == null) return new int[]{-1, 0};
+        String ms = bestTags.optString("maxspeed", "");
+        String digits = ms.replaceAll("[^0-9]", "");
+        if (!digits.isEmpty()) {
+            int lim = Integer.parseInt(digits);
+            if (ms.contains("mph")) lim = Math.round(lim * 1.609f);
+            return new int[]{lim, 0};
+        }
+        if (ms.equals("ES:urban")) return new int[]{50, 0};
+        if (ms.equals("ES:living_street")) return new int[]{20, 0};
+        if (ms.equals("ES:motorway")) return new int[]{120, 0};
+        if (ms.equals("ES:rural")) return new int[]{90, 0};
+        // sin dato: se deduce por el tipo de vía (solo donde la norma es clara)
+        String hw = bestTags.optString("highway", "");
+        if (hw.equals("motorway")) return new int[]{120, 1};
+        if (hw.equals("trunk") && "yes".equals(bestTags.optString("oneway"))) return new int[]{120, 1};
+        if (hw.equals("residential")) return new int[]{30, 1};
+        if (hw.equals("living_street")) return new int[]{20, 1};
+        return new int[]{-1, 0};
     }
 
     // ---------- ruta de hoy (para el tema Hypercar) ----------

@@ -62,8 +62,20 @@ public class MainActivity extends Activity implements LocationListener {
     static final int[] COLORS = {0xFF4F6BFF, 0xFF2DE2E6, 0xFFFF9E2C, 0xFFB26BFF, 0xFFF9F871, 0xFFFF2D95, 0xFFD97757, 0xFF2DFF6B};
     static final int CLAUDE = 6, SPLIT = 7, TILES = 8;
     static final String CLAUDE_PKG = "com.anthropic.claude";
-    static final String[][] NAV_APPS = {{"Waze", "com.waze"}, {"Google Maps", "com.google.android.apps.maps"},
-            {"OsmAnd", "net.osmand"}, {"OsmAnd+", "net.osmand.plus"}, {"CarPlay (ZLink)", "com.zjinnova.zlink"}};
+    static final String[][] NAV_APPS = {{"CarPlay (ZLink)", "com.zjinnova.zlink"}, {"CarPlay (ZLink)", "com.zjinnova.zlink.wireless"},
+            {"Waze", "com.waze"}, {"Google Maps", "com.google.android.apps.maps"},
+            {"OsmAnd", "net.osmand"}, {"OsmAnd+", "net.osmand.plus"}};
+
+    /** ZLink puede llamarse de varias formas según la radio: se busca cualquier app instalada con "zlink". */
+    String zlinkPackage() {
+        for (String[] n : NAV_APPS) if (n[1].contains("zlink") && Apps.installed(this, n[1])) return n[1];
+        try {
+            for (android.content.pm.ApplicationInfo ai : getPackageManager().getInstalledApplications(0))
+                if (ai.packageName.toLowerCase(Locale.US).contains("zlink")
+                        && getPackageManager().getLaunchIntentForPackage(ai.packageName) != null) return ai.packageName;
+        } catch (Exception ignored) { }
+        return null;
+    }
     static final Locale ES = new Locale("es", "ES");
 
     private SharedPreferences prefs;
@@ -984,13 +996,17 @@ public class MainActivity extends Activity implements LocationListener {
     String navPackage() {
         String saved = prefs.getString("navApp", null);
         if (saved != null && Apps.installed(this, saved)) return saved;
+        String z = zlinkPackage();
+        if (z != null) return z;
         for (String[] n : NAV_APPS) if (Apps.installed(this, n[1])) return n[1];
         return null;
     }
 
     private void pickNavApp() {
         final List<String[]> avail = new java.util.ArrayList<>();
-        for (String[] n : NAV_APPS) if (Apps.installed(this, n[1])) avail.add(n);
+        String z = zlinkPackage();
+        if (z != null) avail.add(new String[]{"CarPlay (ZLink)", z});
+        for (String[] n : NAV_APPS) if (!n[1].contains("zlink") && Apps.installed(this, n[1])) avail.add(n);
         if (avail.isEmpty()) {
             android.widget.Toast.makeText(this, "Instala Waze, Google Maps u OsmAnd en la radio", android.widget.Toast.LENGTH_LONG).show();
             return;
