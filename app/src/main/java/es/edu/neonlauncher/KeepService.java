@@ -49,12 +49,12 @@ public class KeepService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         if (Build.VERSION.SDK_INT >= 26) {
-            NotificationChannel ch = new NotificationChannel("neon", "Neon Launcher", NotificationManager.IMPORTANCE_MIN);
+            NotificationChannel ch = new NotificationChannel("neon", "Edu Drive", NotificationManager.IMPORTANCE_MIN);
             ch.setShowBadge(false);
             ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(ch);
         }
         Notification.Builder nb = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, "neon") : new Notification.Builder(this);
-        Notification n = nb.setContentTitle("Neon Launcher")
+        Notification n = nb.setContentTitle("Edu Drive")
                 .setContentText("Listo para abrirse al encender")
                 .setSmallIcon(android.R.drawable.star_on)
                 .setOngoing(true)

@@ -68,10 +68,20 @@ final class Decor {
         private final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         void setColor(int c) { if (c != color) { color = c; invalidate(); } }
-        void setText(String t) { if (!t.equals(text)) { text = t; invalidate(); } }
+        void setText(String t) {
+            if (!t.equals(text)) {
+                text = t;
+                try { frac = Math.min(1f, Integer.parseInt(t) / 200f); } catch (Exception e) { frac = 0f; }
+                invalidate();
+            }
+        }
+
+        private final boolean premium;
+        private float frac = 0f;
 
         CrosshairView(Context c) {
             super(c);
+            premium = MainActivity.isPremium(c);
             setLayerType(LAYER_TYPE_SOFTWARE, null);
             p.setStyle(Paint.Style.STROKE);
         }
@@ -79,6 +89,25 @@ final class Decor {
         @Override protected void onDraw(Canvas c) {
             float cx = getWidth() / 2f, cy = getHeight() / 2f;
             float r = Math.min(cx, cy) * 0.80f;
+            if (premium) {
+                android.graphics.RectF rf = new android.graphics.RectF(cx - r, cy - r, cx + r, cy + r);
+                p.setShader(null); p.clearShadowLayer();
+                p.setStrokeCap(Paint.Cap.ROUND);
+                p.setStrokeWidth(r * 0.05f); p.setColor(0x1FFFFFFF);
+                c.drawArc(rf, 135, 270, false, p);
+                p.setColor(color); p.setShadowLayer(r * 0.08f, 0, 0, color);
+                c.drawArc(rf, 135, Math.max(0.5f, 270 * frac), false, p);
+                p.clearShadowLayer();
+                tp.setTypeface(android.graphics.Typeface.create("sans-serif-thin", android.graphics.Typeface.NORMAL));
+                tp.setTextAlign(Paint.Align.CENTER); tp.setColor(0xFFFFFFFF); tp.clearShadowLayer();
+                tp.setTextSize(r * 0.80f);
+                Paint.FontMetrics fm = tp.getFontMetrics();
+                c.drawText(text, cx, cy - (fm.ascent + fm.descent) / 2f - r * 0.05f, tp);
+                tp.setTypeface(android.graphics.Typeface.create("sans-serif-light", android.graphics.Typeface.NORMAL));
+                tp.setTextSize(r * 0.16f); tp.setColor(0xFF8E99A6);
+                c.drawText("km/h", cx, cy + r * 0.55f, tp);
+                return;
+            }
             p.setColor(color);
             glow(p, r * 0.08f, color);
             p.setStrokeWidth(r * 0.03f);

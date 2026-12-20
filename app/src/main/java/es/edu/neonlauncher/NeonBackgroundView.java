@@ -30,7 +30,7 @@ public class NeonBackgroundView extends View {
 
     /** Cambia el modo de cielo; repinta la capa fija si cambia. */
     public void setMode(int m) {
-        if (m == mode) return;
+        if (premium || m == mode) return;
         mode = m;
         if (getWidth() > 0) rebuild(getWidth(), getHeight());
     }
@@ -46,8 +46,11 @@ public class NeonBackgroundView extends View {
         }
     };
 
+    private final boolean premium;
+
     public NeonBackgroundView(Context c) {
         super(c);
+        premium = MainActivity.isPremium(c);
         line.setStyle(Paint.Style.STROKE);
     }
 
@@ -79,6 +82,19 @@ public class NeonBackgroundView extends View {
 
     private void drawStatic(Canvas c, int w, int h, float hz) {
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        if (premium) {
+            p.setShader(new LinearGradient(0, 0, w, h, 0xFF06080D, 0xFF0B1322, Shader.TileMode.CLAMP));
+            c.drawRect(0, 0, w, h, p);
+            p.setShader(new android.graphics.RadialGradient(w * 0.15f, h * 0.05f, h * 0.9f, 0x338FDBFF, 0x008FDBFF, Shader.TileMode.CLAMP));
+            c.drawRect(0, 0, w, h, p);
+            p.setShader(new android.graphics.RadialGradient(w * 0.95f, h * 1.05f, h * 0.8f, 0x224A6CFF, 0x004A6CFF, Shader.TileMode.CLAMP));
+            c.drawRect(0, 0, w, h, p);
+            // líneas finas tipo salpicadero
+            Paint l = new Paint(Paint.ANTI_ALIAS_FLAG);
+            l.setColor(0x0FFFFFFF); l.setStrokeWidth(1);
+            for (int i = 0; i < 6; i++) c.drawLine(0, h * (0.55f + i * 0.08f), w, h * (0.45f + i * 0.08f), l);
+            return;
+        }
 
         // Cielo
         int[] sky;
@@ -217,6 +233,17 @@ public class NeonBackgroundView extends View {
         float hz = h * 0.66f, cx = w * 0.40f;
 
         c.drawBitmap(staticLayer, 0, 0, null);
+        if (premium) {
+            // barrido de luz lento y suave
+            float t = (System.currentTimeMillis() % 9000) / 9000f;
+            float x = -w * 0.4f + t * w * 1.8f;
+            paint.setShader(new LinearGradient(x - w * 0.25f, 0, x + w * 0.25f, h,
+                    new int[]{0x00FFFFFF, 0x0AFFFFFF, 0x00FFFFFF}, null, Shader.TileMode.CLAMP));
+            c.drawRect(0, 0, w, h, paint);
+            paint.setShader(null);
+            postInvalidateDelayed(60);
+            return;
+        }
         c.drawColor(0x33000000);
 
         // Rejilla neón animada sobre el suelo (las palmeras quedan semitapadas, da profundidad)

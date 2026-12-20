@@ -71,12 +71,15 @@ final class LedController {
     }
 
     /** Pide un color (se envía como mucho cada 70 ms, siempre el último). */
+    /** Al pulsar un botón: siempre se manda aunque sea el mismo color. */
+    void setColorForce(int rgb) { lastSent = -1; setColor(rgb); }
+
     void setColor(int rgb) {
         pending = rgb & 0xFFFFFF;
         if (!started) start();
     }
 
-    void off() { setColor(0x000000); }
+    void off() { setColorForce(0x000000); }
 
     // ---------------- conexión ----------------
     private BluetoothAdapter adapter() {
@@ -257,7 +260,9 @@ final class LedController {
                 pending = null;
                 if (c != lastSent) {
                     lastSent = c;
-                    sendText(String.format(Locale.US, "[06%02X%02X%02X]", (c >> 16) & 255, (c >> 8) & 255, c & 255));
+                    String cmd = String.format(Locale.US, "[06%02X%02X%02X]", (c >> 16) & 255, (c >> 8) & 255, c & 255);
+                    sendText(cmd);
+                    sendText(cmd); // segunda vez por si la primera se pierde
                 }
             }
             h.postDelayed(this, 70);

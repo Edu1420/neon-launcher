@@ -107,7 +107,7 @@ public class SettingsActivity extends Activity {
         sv.addView(col);
         root.addView(sv, new FrameLayout.LayoutParams(-1, -1));
 
-        col.addView(label("AVISOS POR WHATSAPP", 30, 0xFFFF2D95));
+        col.addView(label("AVISOS POR WHATSAPP", 30, MainActivity.PREMIUM ? 0xFFFFFFFF : 0xFFFF2D95));
         TextView help = label("Con CallMeBot (gratis, uso personal). Escribe tu número con prefijo (+34…) y la API key que te dio el bot.", 15, 0xFFCCCCFF);
         help.setShadowLayer(0, 0, 0, 0);
         help.setPadding(0, dp(6), 0, dp(14));
@@ -146,7 +146,7 @@ public class SettingsActivity extends Activity {
                 new Thread(new Runnable() {
                     @Override public void run() {
                         final boolean ok = Notifier.post(SettingsActivity.this,
-                                "★ Neon Launcher conectado. Los avisos del coche llegarán aquí.");
+                                "\u2705 Edu Drive conectado. Los avisos del coche llegarán aquí.");
                         runOnUiThread(new Runnable() {
                             @Override public void run() {
                                 Toast.makeText(SettingsActivity.this,
@@ -162,6 +162,9 @@ public class SettingsActivity extends Activity {
         col.addView(toggle("📍 Dónde he aparcado (al quedarse parado tras conducir)", "waParked", true));
         col.addView(toggle("🚨 Alerta si la radio se enciende de madrugada (0–6 h)", "waNight", true));
         col.addView(toggle("📊 Resumen semanal (domingo por la noche)", "waWeekly", true));
+
+        col.addView(label("ESTILO", 24, 0xFF8FDBFF), lpTop());
+        col.addView(toggle("\uD83C\uDF34 Estilo neón con palmeras (en vez del premium)", "neonStyle", false));
 
         col.addView(label("ARRANQUE", 24, 0xFF2DE2E6), lpTop());
         col.addView(toggle("\uD83D\uDE80 Abrir Neon solo al encender la radio", "autoOpen", true));

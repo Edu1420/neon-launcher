@@ -18,8 +18,13 @@ public class IntroView extends View {
     private final String line1, line2;
     private long start = -1;
 
-    public IntroView(Context c, String line1, String line2) {
+    private final boolean premium;
+
+    public IntroView(Context c, String line1, String line2) { this(c, line1, line2, false); }
+
+    public IntroView(Context c, String line1, String line2, boolean premium) {
         super(c);
+        this.premium = premium;
         this.line1 = line1;
         this.line2 = line2;
         setLayerType(LAYER_TYPE_SOFTWARE, null);
@@ -43,6 +48,30 @@ public class IntroView extends View {
         int w = getWidth(), h = getHeight();
 
         float fade = t > DURATION - 700 ? (DURATION - t) / 700f : 1f;
+        if (premium) {
+            int bgA2 = (int) (255 * fade);
+            p.setShader(null);
+            p.setColor((bgA2 << 24) | 0x05070B);
+            c.drawRect(0, 0, w, h, p);
+            float a1 = Math.min(1f, t / 900f) * fade;
+            p.setTypeface(Typeface.create("sans-serif-thin", Typeface.NORMAL));
+            p.setLetterSpacing(0.35f);
+            p.setTextSize(h * 0.12f); p.setColor(0xFFFFFFFF); p.setAlpha((int) (255 * a1)); p.clearShadowLayer();
+            c.drawText(line1, w / 2f, h * 0.50f, p);
+            float k = Math.min(1f, Math.max(0f, (t - 500) / 1000f));
+            p.setColor(0xFF8FDBFF); p.setAlpha((int) (255 * fade));
+            c.drawRect(w / 2f - w * 0.18f * k, h * 0.56f, w / 2f + w * 0.18f * k, h * 0.56f + Math.max(2, h * 0.003f), p);
+            if (t > 1100) {
+                p.setLetterSpacing(0.2f);
+                p.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+                p.setTextSize(h * 0.04f); p.setColor(0xFFB9C3CE);
+                p.setAlpha((int) (255 * Math.min(1f, (t - 1100) / 600f) * fade));
+                c.drawText(line2, w / 2f, h * 0.64f, p);
+            }
+            p.setLetterSpacing(0f);
+            postInvalidateOnAnimation();
+            return;
+        }
         int bgA = (int) (255 * fade);
         p.setShader(new LinearGradient(0, 0, 0, h, (bgA << 24) | 0x0B0620, (bgA << 24) | 0x2A0B4A, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, w, h, p);

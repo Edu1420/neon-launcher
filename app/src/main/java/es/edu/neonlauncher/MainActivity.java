@@ -59,7 +59,11 @@ public class MainActivity extends Activity implements LocationListener {
             {"com.android.settings"}
     };
     static final String[] DEFAULT_LABELS = {"CarPlay", "Mapa", "Música", "Radio", "Ajustes"};
-    static final int[] COLORS = {0xFF4F6BFF, 0xFF2DE2E6, 0xFFFF9E2C, 0xFFB26BFF, 0xFFF9F871, 0xFFFF2D95};
+    static final int[] COLORS = {0xFF4F6BFF, 0xFF2DE2E6, 0xFFFF9E2C, 0xFFB26BFF, 0xFFF9F871, 0xFFFF2D95, 0xFFD97757, 0xFF2DFF6B};
+    static final int CLAUDE = 6, SPLIT = 7, TILES = 8;
+    static final String CLAUDE_PKG = "com.anthropic.claude";
+    static final String[][] NAV_APPS = {{"Waze", "com.waze"}, {"Google Maps", "com.google.android.apps.maps"},
+            {"OsmAnd", "net.osmand"}, {"OsmAnd+", "net.osmand.plus"}, {"CarPlay (ZLink)", "com.zjinnova.zlink"}};
     static final Locale ES = new Locale("es", "ES");
 
     private SharedPreferences prefs;
@@ -96,8 +100,8 @@ public class MainActivity extends Activity implements LocationListener {
     private final View[] ledDots = new View[11];
     static final int[] LED_COLORS = {0xFF2D95, 0xB26BFF, 0x3D4BFF, 0x2DE2E6, 0x2DFF6B, 0xF9F871, 0xFF9E2C, 0xFF2020, 0xFFFFFF};
     private LocationManager lm;
-    private final ImageView[] icons = new ImageView[SLOTS + 1];
-    private final TextView[] labels = new TextView[SLOTS + 1];
+    private final ImageView[] icons = new ImageView[TILES];
+    private final TextView[] labels = new TextView[TILES];
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable clockTick = new Runnable() {
         @Override public void run() {
@@ -116,16 +120,28 @@ public class MainActivity extends Activity implements LocationListener {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
     }
 
-    static Typeface font() {
-        return Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC);
+    /** Estilo: premium (por defecto) o neón. */
+    static volatile boolean PREMIUM = true;
+    static final int ACCENT = 0xFF8FDBFF; // azul hielo
+
+    static boolean isPremium(android.content.Context c) {
+        return !c.getSharedPreferences("neon", MODE_PRIVATE).getBoolean("neonStyle", false);
     }
+
+    static Typeface font() {
+        return PREMIUM ? Typeface.create("sans-serif-light", Typeface.NORMAL)
+                : Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC);
+    }
+
+    int col(int neonColor, int premiumColor) { return PREMIUM ? premiumColor : neonColor; }
 
     TextView neonText(float sp, int color) {
         TextView t = new TextView(this);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
         t.setTextColor(color);
         t.setTypeface(font());
-        t.setShadowLayer(sp < 20 ? dp(3) : dp(10), 0, 0, color);
+        if (PREMIUM) { t.setLetterSpacing(sp < 30 ? 0.04f : 0f); t.setShadowLayer(dp(2), 0, 0, 0x33000000); }
+        else t.setShadowLayer(sp < 20 ? dp(3) : dp(10), 0, 0, color);
         t.setIncludeFontPadding(false);
         return t;
     }
@@ -133,6 +149,7 @@ public class MainActivity extends Activity implements LocationListener {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         prefs = getSharedPreferences("neon", MODE_PRIVATE);
+        PREMIUM = isPremium(this);
         lm = (LocationManager) getSystemService(LOCATION_SERVICE);
 
         FrameLayout root = new FrameLayout(this);
@@ -149,15 +166,16 @@ public class MainActivity extends Activity implements LocationListener {
         left.setOrientation(LinearLayout.VERTICAL);
         left.setPadding(dp(26), dp(18), dp(18), dp(18));
         GradientDrawable panel = new GradientDrawable();
-        panel.setColor(0xB00A0618);
-        panel.setCornerRadius(dp(24));
+        if (PREMIUM) { panel.setColor(0x1CFFFFFF); panel.setStroke(dp(1), 0x26FFFFFF); panel.setCornerRadius(dp(28)); }
+        else { panel.setColor(0xB00A0618); panel.setCornerRadius(dp(24)); }
         left.setBackground(panel);
         LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(0, -1, 1f);
         leftLp.rightMargin = dp(12);
         content.addView(left, leftLp);
 
-        clock = neonText(88, Color.WHITE);
-        clock.setShadowLayer(dp(14), 0, 0, 0xFFFF2D95);
+        clock = neonText(PREMIUM ? 96 : 88, Color.WHITE);
+        if (PREMIUM) clock.setTypeface(Typeface.create("sans-serif-thin", Typeface.NORMAL));
+        else clock.setShadowLayer(dp(14), 0, 0, 0xFFFF2D95);
         clock.setOnLongClickListener(new View.OnLongClickListener() {
             @Override public boolean onLongClick(View v) {
                 startActivity(new Intent(MainActivity.this, SettingsActivity.class));
@@ -172,20 +190,22 @@ public class MainActivity extends Activity implements LocationListener {
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-2, -2);
         dlp.topMargin = dp(4);
         left.addView(dateRow, dlp);
-        date = neonText(22, 0xFF2DE2E6);
+        date = neonText(22, col(0xFF2DE2E6, 0xFFB9C3CE));
         dateRow.addView(date);
-        weather = neonText(22, 0xFFFFD36B);
+        weather = neonText(22, col(0xFFFFD36B, 0xFFFFFFFF));
         weather.setText("");
         LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(-2, -2);
         wlp.leftMargin = dp(16);
         dateRow.addView(weather, wlp);
 
-        stars = new Decor.StarsView(this);
-        LinearLayout.LayoutParams stlp = new LinearLayout.LayoutParams(dp(230), dp(40));
-        stlp.topMargin = dp(10);
-        left.addView(stars, stlp);
+        if (!PREMIUM) {
+            stars = new Decor.StarsView(this);
+            LinearLayout.LayoutParams stlp = new LinearLayout.LayoutParams(dp(230), dp(40));
+            stlp.topMargin = dp(10);
+            left.addView(stars, stlp);
+        }
 
-        statsText = neonText(16, 0xFFE6DCFF);
+        statsText = neonText(16, col(0xFFE6DCFF, 0xFF8E99A6));
         LinearLayout.LayoutParams sslp = new LinearLayout.LayoutParams(-2, -2);
         sslp.topMargin = dp(6);
         left.addView(statsText, sslp);
@@ -216,7 +236,7 @@ public class MainActivity extends Activity implements LocationListener {
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(dp(40), dp(150));
         alp.leftMargin = dp(10);
         alp.rightMargin = dp(6);
-        gauge.addView(new Decor.AmmoView(this), alp);
+        if (!PREMIUM) gauge.addView(new Decor.AmmoView(this), alp);
 
         left.addView(makeLedRow(), new LinearLayout.LayoutParams(-1, dp(40)));
 
@@ -229,6 +249,7 @@ public class MainActivity extends Activity implements LocationListener {
         grid.addView(r1, new LinearLayout.LayoutParams(-1, 0, 1f));
         r1.addView(makeTile(0), new LinearLayout.LayoutParams(0, -1, 1.8f));
         r1.addView(makeTile(1), new LinearLayout.LayoutParams(0, -1, 1f));
+        r1.addView(makeTile(SPLIT), new LinearLayout.LayoutParams(0, -1, 1f));
         FrameLayout mwrap = new FrameLayout(this);
         FrameLayout.LayoutParams mflp = new FrameLayout.LayoutParams(-1, -1);
         mflp.setMargins(dp(8), dp(4), dp(8), dp(4));
@@ -237,7 +258,7 @@ public class MainActivity extends Activity implements LocationListener {
         LinearLayout r2 = new LinearLayout(this);
         r2.setOrientation(LinearLayout.HORIZONTAL);
         grid.addView(r2, new LinearLayout.LayoutParams(-1, 0, 0.85f));
-        for (int i = 2; i <= SLOTS; i++) {
+        for (int i : new int[]{2, 3, CLAUDE, 4, SLOTS}) {
             r2.addView(makeTile(i), new LinearLayout.LayoutParams(0, -1, 1f));
         }
         // Mensaje tipo "misión"
@@ -245,8 +266,8 @@ public class MainActivity extends Activity implements LocationListener {
         banner.setGravity(Gravity.CENTER);
         banner.setPadding(dp(28), dp(12), dp(28), dp(12));
         GradientDrawable bb = new GradientDrawable();
-        bb.setColor(0xCC0B0620);
-        bb.setCornerRadius(dp(14));
+        bb.setColor(PREMIUM ? 0xE6101419 : 0xCC0B0620);
+        bb.setCornerRadius(dp(PREMIUM ? 22 : 14));
         bb.setStroke(dp(2), 0xFFFF2D95);
         banner.setBackground(bb);
         banner.setVisibility(View.GONE);
@@ -294,9 +315,9 @@ public class MainActivity extends Activity implements LocationListener {
                 }, 20000);
             }
             introShown = true;
-            root.addView(new IntroView(this, "NEON", greeting().toUpperCase(ES)), new FrameLayout.LayoutParams(-1, -1));
+            root.addView(new IntroView(this, PREMIUM ? "EDU DRIVE" : "NEON", greeting().toUpperCase(ES), PREMIUM), new FrameLayout.LayoutParams(-1, -1));
             handler.postDelayed(new Runnable() {
-                @Override public void run() { showBanner(greeting() + " \u2605 Misión: disfrutar del viaje", 0xFFFF2D95); }
+                @Override public void run() { showBanner(PREMIUM ? greeting() + "  ·  Buen viaje" : greeting() + " \u2605 Misión: disfrutar del viaje", PREMIUM ? ACCENT : 0xFFFF2D95); }
             }, 3400);
         }
 
@@ -446,7 +467,7 @@ public class MainActivity extends Activity implements LocationListener {
             prefs.edit().putString("wkSent", weekKey()).apply();
             long min = prefs.getLong("wkMs", 0) / 60000;
             Notifier.send(this, String.format(ES,
-                    "\uD83D\uDCCA *Resumen de la semana*\n\uD83D\uDE97 %.1f km\n\u23F1 %d h %02d min al volante\n\uD83D\uDCC5 %d días conduciendo\n\u26A1 Máxima: %d km/h\n\u2605 Misión cumplida, Edu.",
+                    "\uD83D\uDCCA *Resumen de la semana*\n\uD83D\uDE97 %.1f km\n\u23F1 %d h %02d min al volante\n\uD83D\uDCC5 %d días conduciendo\n\u26A1 Máxima: %d km/h\n\u2705 Buen trabajo, Edu.",
                     prefs.getFloat("wkKm", 0f), min / 60, min % 60, prefs.getInt("wkDays", 0), prefs.getInt("wkMax", 0)));
         }
         Notifier.flush(this);
@@ -506,7 +527,7 @@ public class MainActivity extends Activity implements LocationListener {
             dot.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     prefs.edit().putString("ledMode", "manual").putInt("ledColor", col).putInt("ledSel", idx).apply();
-                    led.setColor(col);
+                    led.setColorForce(col);
                     paintLedDots();
                 }
             });
@@ -685,7 +706,7 @@ public class MainActivity extends Activity implements LocationListener {
         if (!hasMediaAccess()) {
             setController(null);
             mTitle.setText("Toca para ver la música aquí");
-            mArtist.setText("Activa \"Neon Launcher (música)\" en Acceso a notificaciones");
+            mArtist.setText("Activa \"Edu Drive (música)\" en Acceso a notificaciones");
             return;
         }
         try {
@@ -806,7 +827,7 @@ public class MainActivity extends Activity implements LocationListener {
     }
 
     private View makeTile(final int i) {
-        int color = COLORS[i];
+        int color = PREMIUM ? (i == 0 ? ACCENT : 0xFFFFFFFF) : COLORS[i];
         LinearLayout tile = new LinearLayout(this);
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setGravity(Gravity.CENTER);
@@ -820,7 +841,8 @@ public class MainActivity extends Activity implements LocationListener {
                 : new LinearLayout.LayoutParams(dp(56), dp(56)));
         icons[i] = icon;
 
-        TextView label = neonText(i == 0 ? 30 : 17, color);
+        TextView label = neonText(i == 0 ? (PREMIUM ? 24 : 30) : (PREMIUM ? 14 : 17), color);
+        if (PREMIUM) label.setLetterSpacing(0.14f);
         label.setGravity(Gravity.CENTER);
         label.setAllCaps(true);
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-2, -2);
@@ -832,6 +854,16 @@ public class MainActivity extends Activity implements LocationListener {
             @Override public void onClick(View v) {
                 if (i == SLOTS) {
                     startActivity(new Intent(MainActivity.this, DrawerActivity.class));
+                } else if (i == CLAUDE) {
+                    if (!Apps.launch(MainActivity.this, CLAUDE_PKG)) {
+                        try {
+                            startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=" + CLAUDE_PKG)));
+                        } catch (Exception e) {
+                            startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://play.google.com/store/apps/details?id=" + CLAUDE_PKG)));
+                        }
+                    }
+                } else if (i == SPLIT) {
+                    startSplit();
                 } else {
                     String pkg = slotPackage(i);
                     if (pkg == null) pickApp(i); else Apps.launch(MainActivity.this, pkg);
@@ -841,6 +873,7 @@ public class MainActivity extends Activity implements LocationListener {
         tile.setOnLongClickListener(new View.OnLongClickListener() {
             @Override public boolean onLongClick(View v) {
                 if (i < SLOTS) pickApp(i);
+                else if (i == SPLIT) pickNavApp();
                 return true;
             }
         });
@@ -853,6 +886,16 @@ public class MainActivity extends Activity implements LocationListener {
     }
 
     private Drawable tileBg(int color) {
+        if (PREMIUM) {
+            GradientDrawable n = new GradientDrawable();
+            n.setColor(0x1CFFFFFF); n.setCornerRadius(dp(22)); n.setStroke(dp(1), 0x2EFFFFFF);
+            GradientDrawable pr = new GradientDrawable();
+            pr.setColor(0x40FFFFFF); pr.setCornerRadius(dp(22)); pr.setStroke(dp(1), (color & 0x00FFFFFF) | 0x99000000);
+            StateListDrawable sl = new StateListDrawable();
+            sl.addState(new int[]{android.R.attr.state_pressed}, pr);
+            sl.addState(new int[]{}, n);
+            return sl;
+        }
         GradientDrawable normal = new GradientDrawable();
         normal.setColor(0xB80E0820);
         normal.setCornerRadius(dp(20));
@@ -867,6 +910,51 @@ public class MainActivity extends Activity implements LocationListener {
         return s;
     }
 
+    // ---------- Velocímetro + GPS (pantalla dividida) ----------
+    String navPackage() {
+        String saved = prefs.getString("navApp", null);
+        if (saved != null && Apps.installed(this, saved)) return saved;
+        for (String[] n : NAV_APPS) if (Apps.installed(this, n[1])) return n[1];
+        return null;
+    }
+
+    private void pickNavApp() {
+        final List<String[]> avail = new java.util.ArrayList<>();
+        for (String[] n : NAV_APPS) if (Apps.installed(this, n[1])) avail.add(n);
+        if (avail.isEmpty()) {
+            android.widget.Toast.makeText(this, "Instala Waze, Google Maps u OsmAnd en la radio", android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        String[] names = new String[avail.size()];
+        for (int k = 0; k < names.length; k++) names[k] = avail.get(k)[0];
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("App de navegación para la otra mitad")
+                .setItems(names, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        prefs.edit().putString("navApp", avail.get(w)[1]).apply();
+                        startSplit();
+                    }
+                }).show();
+    }
+
+    private void startSplit() {
+        String nav = navPackage();
+        if (nav == null) { pickNavApp(); return; }
+        if (!SplitService.enabled()) {
+            new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle("Activar pantalla dividida")
+                    .setMessage("Para dividir la pantalla solo, activa \"Edu Drive\" en Ajustes → Accesibilidad (una sola vez).")
+                    .setPositiveButton("Abrir Accesibilidad", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface d, int w) {
+                            try { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); } catch (Exception ignored) { }
+                        }
+                    })
+                    .setNegativeButton("Cancelar", null).show();
+            return;
+        }
+        SplitService.splitWith(nav);
+    }
+
     String slotPackage(int i) {
         String saved = prefs.getString("slot" + i, null);
         if (saved != null && Apps.installed(this, saved)) return saved;
@@ -876,7 +964,22 @@ public class MainActivity extends Activity implements LocationListener {
 
     private void refreshTiles() {
         PackageManager pm = getPackageManager();
-        for (int i = 0; i <= SLOTS; i++) {
+        for (int i = 0; i < TILES; i++) {
+            if (i == CLAUDE) {
+                labels[i].setText("Claude");
+                try { icons[i].clearColorFilter(); icons[i].setImageDrawable(pm.getApplicationIcon(CLAUDE_PKG)); }
+                catch (PackageManager.NameNotFoundException e) {
+                    icons[i].setImageResource(android.R.drawable.ic_btn_speak_now);
+                    icons[i].setColorFilter(PREMIUM ? ACCENT : COLORS[CLAUDE]);
+                }
+                continue;
+            }
+            if (i == SPLIT) {
+                labels[i].setText("Velo + GPS");
+                icons[i].setImageResource(R.drawable.ic_split);
+                icons[i].setColorFilter(PREMIUM ? ACCENT : COLORS[SPLIT]);
+                continue;
+            }
             if (i == SLOTS) {
                 icons[i].setImageResource(android.R.drawable.ic_dialog_dialer);
                 icons[i].setColorFilter(Color.WHITE);
@@ -887,13 +990,13 @@ public class MainActivity extends Activity implements LocationListener {
             String custom = prefs.getString("label" + i, null);
             if (i == 0) {
                 icons[i].setImageResource(R.drawable.ic_car);
-                icons[i].setColorFilter(COLORS[0]);
+                icons[i].setColorFilter(PREMIUM ? ACCENT : COLORS[0]);
                 labels[i].setText(custom != null && pkg != null && !isZlink(pkg) ? custom : "CarPlay");
                 continue;
             }
             if (pkg == null) {
                 icons[i].setImageResource(android.R.drawable.ic_input_add);
-                icons[i].setColorFilter(COLORS[i]);
+                icons[i].setColorFilter(PREMIUM ? 0xFFFFFFFF : COLORS[i]);
                 labels[i].setText(DEFAULT_LABELS[i]);
             } else {
                 icons[i].clearColorFilter();
@@ -967,6 +1070,7 @@ public class MainActivity extends Activity implements LocationListener {
 
     @Override protected void onResume() {
         super.onResume();
+        if (PREMIUM != isPremium(this)) { recreate(); return; }
         loadTrip();
         updateStats();
         refreshTiles();
@@ -993,8 +1097,8 @@ public class MainActivity extends Activity implements LocationListener {
         if (kmh < 2) kmh = 0;
         speed.setText(String.valueOf(kmh));
         sightView.setText(String.valueOf(kmh));
-        stars.setSpeed(kmh);
-        int sc = speedColor(kmh);
+        if (stars != null) stars.setSpeed(kmh);
+        int sc = PREMIUM ? (kmh < 110 ? ACCENT : lerpColor(0xFFFFC46B, 0xFFFF5A4A, (kmh - 110) / 30f)) : speedColor(kmh);
         speed.setTextColor(sc);
         speed.setShadowLayer(dp(10), 0, 0, sc);
         sightView.setColor(sc);
