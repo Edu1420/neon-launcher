@@ -16,7 +16,7 @@ import java.util.Locale;
 
 /** Velocímetro con varios temas. Velocidad por GPS; el resto son datos del viaje. */
 public class SpeedoView extends View {
-    static final String[] THEMES = {"SPORT", "CLÁSICO", "CYBERPUNK", "VICE CITY", "LCD RETRO", "F1", "MINIMAL"};
+    static final String[] THEMES = {"SPORT", "CLÁSICO", "CYBERPUNK", "VICE CITY", "LCD RETRO", "F1", "MINIMAL", "TRON", "HOLOGRAMA", "QUANTUM"};
 
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint t = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -64,7 +64,10 @@ public class SpeedoView extends View {
             case 3: vice(c, w, h); break;
             case 4: lcd(c, w, h); break;
             case 5: f1(c, w, h); break;
-            default: minimal(c, w, h); break;
+            case 6: minimal(c, w, h); break;
+            case 7: tron(c, w, h); break;
+            case 8: holo(c, w, h); break;
+            default: quantum(c, w, h); break;
         }
         // nombre del tema al cambiar
         long since = System.currentTimeMillis() - themeChangedAt;
@@ -161,15 +164,53 @@ public class SpeedoView extends View {
         float r = Math.min(w * 0.22f, h * 0.40f);
         dial(c, w * 0.29f, h * 0.48f, r, Math.min(1f, shown / 240f), 0xFF4CC35B,
                 new String[]{"0", "40", "80", "120", "160", "200", "240"}, String.valueOf(Math.round(shown)), "km/h", 0xFFE5533C);
-        // brújula en vez de RPM
-        String[] card = {"N", "NE", "E", "SE", "S", "SO", "O", "NO", "N"};
-        String dir = card[Math.round(shownHeading / 45f) % 8];
-        dial(c, w * 0.71f, h * 0.48f, r, shownHeading / 360f, 0xFFF0A030,
-                new String[]{"N", "E", "S", "O", "N"}, dir, Math.round(shownHeading) + "°", 0xFFE5533C);
+        compass(c, w * 0.71f, h * 0.48f, r);
         text(c, "D", w * 0.5f, h * 0.48f, h * 0.12f, 0xFF4CC35B, boldUp, Paint.Align.CENTER, 0);
         text(c, "MÁX " + max, w * 0.5f, h * 0.56f, h * 0.04f, 0xFF9AA4B0, boldUp, Paint.Align.CENTER, 0);
         text(c, "ECO", w * 0.5f, h * 0.68f, h * 0.04f, 0xFF4CC35B, boldUp, Paint.Align.CENTER, 0);
         bottomLine(c, w, h, 0xFF9AA4B0, boldUp);
+    }
+
+    /** Rosa de los vientos que gira con el rumbo; la flecha de arriba marca hacia dónde vas. */
+    private void compass(Canvas c, float cx, float cy, float r) {
+        p.reset(); p.setAntiAlias(true);
+        p.setColor(0xFF10151C); c.drawCircle(cx, cy, r, p);
+        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(r * 0.05f); p.setColor(0xFFF0A030);
+        c.drawCircle(cx, cy, r * 0.97f, p);
+        c.save();
+        c.rotate(-shownHeading, cx, cy);
+        for (int d = 0; d < 360; d += 10) {
+            boolean major = d % 90 == 0, mid = d % 30 == 0;
+            p.setStrokeWidth(major ? r * 0.03f : r * 0.012f);
+            p.setColor(major ? 0xFFFFFFFF : 0xFF8A96A6);
+            float r0 = major ? r * 0.74f : (mid ? r * 0.80f : r * 0.85f);
+            double a = Math.toRadians(d - 90);
+            c.drawLine(cx + (float) Math.cos(a) * r0, cy + (float) Math.sin(a) * r0,
+                    cx + (float) Math.cos(a) * r * 0.92f, cy + (float) Math.sin(a) * r * 0.92f, p);
+        }
+        String[] lab = {"N", "E", "S", "O"};
+        for (int i = 0; i < 4; i++) {
+            c.save();
+            c.rotate(i * 90, cx, cy);
+            text(c, lab[i], cx, cy - r * 0.52f, r * 0.17f, i == 0 ? 0xFFE5533C : 0xFFFFFFFF, boldUp, Paint.Align.CENTER, 0);
+            c.restore();
+        }
+        // estrella central de la rosa
+        Path rose = new Path();
+        rose.moveTo(cx, cy - r * 0.40f); rose.lineTo(cx + r * 0.08f, cy); rose.lineTo(cx, cy + r * 0.40f);
+        rose.lineTo(cx - r * 0.08f, cy); rose.close();
+        p.reset(); p.setAntiAlias(true); p.setColor(0x33FFFFFF); c.drawPath(rose, p);
+        c.restore();
+        // flecha fija arriba
+        Path tri = new Path();
+        tri.moveTo(cx, cy - r * 1.02f); tri.lineTo(cx - r * 0.09f, cy - r * 1.18f); tri.lineTo(cx + r * 0.09f, cy - r * 1.18f); tri.close();
+        p.reset(); p.setAntiAlias(true); p.setColor(0xFFE5533C); c.drawPath(tri, p);
+        String[] card = {"N", "NE", "E", "SE", "S", "SO", "O", "NO"};
+        String dir = card[Math.round(shownHeading / 45f) % 8];
+        p.setColor(0xDD07090D); c.drawCircle(cx, cy, r * 0.30f, p);
+        text(c, dir, cx, cy + r * 0.02f, r * 0.20f, 0xFFF0A030, boldUp, Paint.Align.CENTER, 0);
+        text(c, Math.round(shownHeading) + "°", cx, cy + r * 0.20f, r * 0.10f, 0xFFDDE3EA, boldUp, Paint.Align.CENTER, 0);
+        text(c, "BRÚJULA", cx, cy + r * 1.22f, r * 0.10f, 0xFF9AA4B0, boldUp, Paint.Align.CENTER, 0);
     }
 
     // ---------------- 2 CYBERPUNK ----------------
@@ -370,5 +411,131 @@ public class SpeedoView extends View {
         c.drawLine(w / 2f - lw, h * 0.74f, w / 2f + lw, h * 0.74f, p);
         text(c, "km/h", w / 2f, h * 0.82f, h * 0.045f, 0x99FFFFFF, thin, Paint.Align.CENTER, 0);
         text(c, time(), w / 2f, h * 0.12f, h * 0.05f, 0x77FFFFFF, thin, Paint.Align.CENTER, 0);
+    }
+
+    // ---------------- 7 TRON ----------------
+    private void tron(Canvas c, int w, int h) {
+        c.drawColor(0xFF000306);
+        int cyan = 0xFF19E6FF, orange = 0xFFFF8A1F;
+        float hz = h * 0.55f, cx = w / 2f;
+        // carretera en perspectiva que avanza
+        p.reset(); p.setAntiAlias(true); p.setColor(cyan); p.setStrokeWidth(2);
+        p.setShadowLayer(h * 0.01f, 0, 0, cyan);
+        float speedF = Math.max(0.2f, shown / 60f);
+        float off = (System.currentTimeMillis() * speedF % 1000) / 1000f;
+        for (int i = -10; i <= 10; i++) { p.setAlpha(i == 0 ? 0 : 140); c.drawLine(cx + i * w * 0.01f, hz, cx + i * w * 0.18f, h, p); }
+        for (int k = 0; k < 10; k++) { float tt = (k + off) / 10f; float y = hz + (h - hz) * tt * tt; p.setAlpha((int) (40 + 200 * tt)); c.drawLine(0, y, w, y, p); }
+        p.setAlpha(255); p.setStrokeWidth(3); c.drawLine(0, hz, w, hz, p);
+        // anillo segmentado
+        float cy = h * 0.36f, r = h * 0.28f;
+        int segs = 48, lit = Math.round(Math.min(1f, shown / 200f) * segs);
+        for (int i = 0; i < segs; i++) {
+            double a0 = Math.toRadians(135 + 270.0 * i / segs), a1 = Math.toRadians(135 + 270.0 * (i + 0.7) / segs);
+            Path seg = new Path();
+            seg.moveTo(cx + (float) Math.cos(a0) * r, cy + (float) Math.sin(a0) * r);
+            seg.lineTo(cx + (float) Math.cos(a1) * r, cy + (float) Math.sin(a1) * r);
+            seg.lineTo(cx + (float) Math.cos(a1) * r * 0.86f, cy + (float) Math.sin(a1) * r * 0.86f);
+            seg.lineTo(cx + (float) Math.cos(a0) * r * 0.86f, cy + (float) Math.sin(a0) * r * 0.86f);
+            seg.close();
+            int col = i < lit ? (i > segs * 0.75f ? orange : cyan) : 0xFF0C2A33;
+            p.reset(); p.setAntiAlias(true); p.setColor(col);
+            if (i < lit) p.setShadowLayer(h * 0.015f, 0, 0, col);
+            c.drawPath(seg, p);
+        }
+        // número en contorno
+        t.reset(); t.setAntiAlias(true); t.setTypeface(boldUp); t.setTextAlign(Paint.Align.CENTER);
+        t.setTextSize(h * 0.26f); t.setStyle(Paint.Style.STROKE); t.setStrokeWidth(h * 0.006f);
+        t.setColor(cyan); t.setShadowLayer(h * 0.025f, 0, 0, cyan);
+        c.drawText(String.valueOf(Math.round(shown)), cx, cy + h * 0.09f, t);
+        text(c, "KM/H", cx, cy + h * 0.17f, h * 0.04f, orange, boldUp, Paint.Align.CENTER, h * 0.01f);
+        text(c, "VIAJE " + kmS() + " KM", w * 0.06f, h * 0.12f, h * 0.04f, cyan, mono, Paint.Align.LEFT, h * 0.008f);
+        text(c, "MÁX " + max, w * 0.06f, h * 0.19f, h * 0.04f, orange, mono, Paint.Align.LEFT, h * 0.008f);
+        text(c, time(), w * 0.94f, h * 0.12f, h * 0.05f, cyan, mono, Paint.Align.RIGHT, h * 0.008f);
+        text(c, "MEDIA " + avg(), w * 0.94f, h * 0.19f, h * 0.04f, cyan, mono, Paint.Align.RIGHT, h * 0.008f);
+    }
+
+    // ---------------- 8 HOLOGRAMA ----------------
+    private void holo(Canvas c, int w, int h) {
+        c.drawColor(0xFF02121A);
+        int cy1 = 0xFF6FF7FF, dim = 0x556FF7FF;
+        float cx = w / 2f, cy = h * 0.48f;
+        // rejilla hexagonal tenue
+        p.reset(); p.setAntiAlias(true); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(1); p.setColor(0x146FF7FF);
+        float hs = h * 0.06f;
+        for (float y = 0; y < h + hs; y += hs * 1.5f) for (float x = 0; x < w + hs; x += hs * 1.732f) {
+            float ox = ((int) (y / (hs * 1.5f)) % 2 == 0) ? 0 : hs * 0.866f;
+            Path hx = new Path();
+            for (int k = 0; k < 6; k++) { double a = Math.toRadians(60 * k + 30); float px = x + ox + (float) Math.cos(a) * hs * 0.5f, py = y + (float) Math.sin(a) * hs * 0.5f; if (k == 0) hx.moveTo(px, py); else hx.lineTo(px, py); }
+            hx.close(); c.drawPath(hx, p);
+        }
+        long now = System.currentTimeMillis();
+        // anillos que giran (más rápido cuanto más corres)
+        float spin = (now / 20f) * (0.2f + shown / 100f);
+        float[] radii = {0.40f, 0.33f, 0.26f};
+        for (int i = 0; i < radii.length; i++) {
+            float r = h * radii[i];
+            c.save(); c.rotate((i % 2 == 0 ? 1 : -1) * spin * (1 + i * 0.5f) % 360, cx, cy);
+            p.setColor(i == 0 ? cy1 : dim); p.setStrokeWidth(i == 0 ? 3 : 2);
+            p.setPathEffect(new android.graphics.DashPathEffect(new float[]{r * 0.2f, r * 0.08f}, 0));
+            p.setShadowLayer(h * 0.01f, 0, 0, cy1);
+            c.drawCircle(cx, cy, r, p);
+            p.setPathEffect(null);
+            c.restore();
+        }
+        // arco de velocidad
+        rf.set(cx - h * 0.44f, cy - h * 0.44f, cx + h * 0.44f, cy + h * 0.44f);
+        p.setStrokeWidth(h * 0.02f); p.setColor(cy1); p.setStrokeCap(Paint.Cap.ROUND);
+        c.drawArc(rf, 140, 260 * Math.min(1f, shown / 200f), false, p);
+        text(c, String.valueOf(Math.round(shown)), cx, cy + h * 0.08f, h * 0.24f, 0xFFE8FFFF, thin, Paint.Align.CENTER, h * 0.03f);
+        text(c, "km/h", cx, cy + h * 0.15f, h * 0.04f, cy1, thin, Paint.Align.CENTER, 0);
+        // paneles laterales con barras
+        String[] lbl = {"VIAJE", "MEDIA", "MÁX", "RUMBO"};
+        String[] val = {kmS() + " km", avg() + " km/h", max + " km/h", Math.round(shownHeading) + "°"};
+        float[] fr = {Math.min(1f, km / 100f), Math.min(1f, Float.parseFloat(avg()) / 120f), Math.min(1f, max / 200f), shownHeading / 360f};
+        for (int i = 0; i < 4; i++) {
+            float x = i < 2 ? w * 0.06f : w * 0.74f, y = h * (0.30f + (i % 2) * 0.22f);
+            text(c, lbl[i], x, y, h * 0.035f, dim | 0xFF000000, mono, Paint.Align.LEFT, 0);
+            text(c, val[i], x, y + h * 0.06f, h * 0.05f, cy1, mono, Paint.Align.LEFT, h * 0.008f);
+            p.reset(); p.setColor(0x336FF7FF); c.drawRect(x, y + h * 0.08f, x + w * 0.2f, y + h * 0.09f, p);
+            p.setColor(cy1); c.drawRect(x, y + h * 0.08f, x + w * 0.2f * fr[i], y + h * 0.09f, p);
+        }
+        text(c, time(), cx, h * 0.93f, h * 0.045f, cy1, thin, Paint.Align.CENTER, 0);
+        // parpadeo de holograma
+        if ((now / 70) % 37 == 0) { p.reset(); p.setColor(0x226FF7FF); c.drawRect(0, 0, w, h, p); }
+    }
+
+    // ---------------- 9 QUANTUM ----------------
+    private void quantum(Canvas c, int w, int h) {
+        c.drawColor(0xFF04020A);
+        float cx = w / 2f, cy = h * 0.5f, r = h * 0.40f;
+        int segs = 72, lit = Math.round(Math.min(1f, shown / 200f) * segs);
+        for (int i = 0; i < segs; i++) {
+            double a = Math.toRadians(-90 + 360.0 * i / segs);
+            float f = i / (float) segs;
+            int col = lerp(0xFFFF2BD6, 0xFF31E8F0, f);
+            boolean on = i < lit;
+            p.reset(); p.setAntiAlias(true); p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeWidth(h * 0.012f); p.setColor(on ? col : 0xFF1A1426);
+            if (on) p.setShadowLayer(h * 0.015f, 0, 0, col);
+            float r0 = r * (on ? 0.82f : 0.86f);
+            c.drawLine(cx + (float) Math.cos(a) * r0, cy + (float) Math.sin(a) * r0, cx + (float) Math.cos(a) * r, cy + (float) Math.sin(a) * r, p);
+        }
+        // partícula en órbita
+        long now = System.currentTimeMillis();
+        double oa = Math.toRadians((now / 8f * (0.15f + shown / 80f)) % 360);
+        p.reset(); p.setAntiAlias(true); p.setColor(0xFFFFFFFF); p.setShadowLayer(h * 0.03f, 0, 0, 0xFF31E8F0);
+        c.drawCircle(cx + (float) Math.cos(oa) * r * 0.70f, cy + (float) Math.sin(oa) * r * 0.70f, h * 0.012f, p);
+        p.reset(); p.setAntiAlias(true); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(1); p.setColor(0x4431E8F0);
+        c.drawCircle(cx, cy, r * 0.70f, p);
+        text(c, String.valueOf(Math.round(shown)), cx, cy + h * 0.08f, h * 0.26f, 0xFFFFFFFF, mono, Paint.Align.CENTER, h * 0.02f);
+        text(c, "KM/H", cx, cy + h * 0.16f, h * 0.035f, 0xFF31E8F0, mono, Paint.Align.CENTER, 0);
+        text(c, "Δ " + kmS() + " KM", w * 0.06f, h * 0.88f, h * 0.04f, 0xFFFF2BD6, mono, Paint.Align.LEFT, h * 0.008f);
+        text(c, "MAX " + max + "  AVG " + avg(), w * 0.94f, h * 0.88f, h * 0.04f, 0xFF31E8F0, mono, Paint.Align.RIGHT, h * 0.008f);
+        text(c, time(), w * 0.06f, h * 0.12f, h * 0.05f, 0xFFFFFFFF, mono, Paint.Align.LEFT, 0);
+    }
+
+    private static int lerp(int a, int b, float t) {
+        int ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255, br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
+        return 0xFF000000 | ((int) (ar + (br - ar) * t) << 16) | ((int) (ag + (bg - ag) * t) << 8) | (int) (ab + (bb - ab) * t);
     }
 }
