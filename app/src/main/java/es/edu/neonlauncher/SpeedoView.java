@@ -16,7 +16,7 @@ import java.util.Locale;
 
 /** Velocímetro con varios temas. Velocidad por GPS; el resto son datos del viaje. */
 public class SpeedoView extends View {
-    static final String[] THEMES = {"SPORT", "CLÁSICO", "CYBERPUNK", "VICE CITY", "LCD RETRO", "F1", "MINIMAL", "TRON", "HOLOGRAMA", "QUANTUM"};
+    static final String[] THEMES = {"SPORT", "CLÁSICO", "CYBERPUNK", "VICE CITY", "LCD RETRO", "F1", "MINIMAL", "TRON", "HOLOGRAMA", "QUANTUM", "CLIMA + MAPA"};
 
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint t = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -39,6 +39,11 @@ public class SpeedoView extends View {
     void setSpeed(float kmh) { target = kmh; }
     void setHeading(float deg) { heading = deg; }
     void setTrip(float km, long ms, int max) { this.km = km; this.ms = ms; this.max = max; }
+    // tiempo real (Open-Meteo)
+    int wCode = -1; boolean wDay = true; float wTemp = Float.NaN, wWind = 0f;
+    void setWeather(int code, boolean day, float temp, float wind) { wCode = code; wDay = day; wTemp = temp; wWind = wind; }
+    static final int CLIMA = 10;
+
     void setTheme(int th) { theme = (th % THEMES.length + THEMES.length) % THEMES.length; themeChangedAt = System.currentTimeMillis(); invalidate(); }
 
     private String avg() {
@@ -67,7 +72,8 @@ public class SpeedoView extends View {
             case 6: minimal(c, w, h); break;
             case 7: tron(c, w, h); break;
             case 8: holo(c, w, h); break;
-            default: quantum(c, w, h); break;
+            case 9: quantum(c, w, h); break;
+            default: weather(c, w, h); break;
         }
         // nombre del tema al cambiar
         long since = System.currentTimeMillis() - themeChangedAt;
@@ -537,5 +543,122 @@ public class SpeedoView extends View {
     private static int lerp(int a, int b, float t) {
         int ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255, br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
         return 0xFF000000 | ((int) (ar + (br - ar) * t) << 16) | ((int) (ag + (bg - ag) * t) << 8) | (int) (ab + (bb - ab) * t);
+    }
+
+    // ---------------- 10 CLIMA ----------------
+    private final java.util.Random rnd = new java.util.Random(3);
+    private float[] stx, sty, sts;
+    private float[] dx, dy;      // gotas / copos
+    private float[] cx0, cy0, cw0; // nubes
+    private long lastFrame = 0, flashUntil = 0;
+
+    private String wDesc() {
+        int c = wCode;
+        if (c < 0) return "…";
+        if (c == 0) return wDay ? "Despejado" : "Noche despejada";
+        if (c <= 2) return "Poco nuboso";
+        if (c == 3) return "Nublado";
+        if (c == 45 || c == 48) return "Niebla";
+        if (c >= 51 && c <= 57) return "Llovizna";
+        if (c >= 61 && c <= 67) return "Lluvia";
+        if (c >= 71 && c <= 77) return "Nieve";
+        if (c >= 80 && c <= 82) return "Chubascos";
+        if (c == 85 || c == 86) return "Nevadas";
+        if (c >= 95) return "Tormenta";
+        return "";
+    }
+
+    private void weather(Canvas c, int w, int h) {
+        long now = System.currentTimeMillis();
+        float dt = lastFrame == 0 ? 0.016f : Math.min(0.05f, (now - lastFrame) / 1000f);
+        lastFrame = now;
+        int code = wCode;
+        boolean rain = (code >= 51 && code <= 67) || (code >= 80 && code <= 82) || code >= 95;
+        boolean snow = (code >= 71 && code <= 77) || code == 85 || code == 86;
+        boolean fog = code == 45 || code == 48;
+        boolean storm = code >= 95;
+        int clouds = code < 0 ? 0 : (code == 0 ? 0 : (code == 1 ? 2 : (code == 2 ? 4 : 7)));
+        if (rain || snow || storm) clouds = 8;
+        float heavy = (code == 65 || code == 67 || code == 82 || storm) ? 1f : ((code == 63 || code == 81) ? 0.6f : 0.3f);
+
+        // cielo
+        int top, bot;
+        if (wDay) { top = clouds > 5 ? 0xFF4A5566 : 0xFF2E6FD8; bot = clouds > 5 ? 0xFF8A93A3 : 0xFF9CC8F5; }
+        else { top = 0xFF02030F; bot = clouds > 5 ? 0xFF1B1F2E : 0xFF14123A; }
+        p.reset(); p.setShader(new LinearGradient(0, 0, 0, h, top, bot, Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, w, h, p);
+
+        // estrellas y luna (noche) / sol (día)
+        if (!wDay && clouds < 6) {
+            if (stx == null) { stx = new float[140]; sty = new float[140]; sts = new float[140];
+                for (int i = 0; i < 140; i++) { stx[i] = rnd.nextFloat(); sty[i] = rnd.nextFloat() * 0.8f; sts[i] = rnd.nextFloat() * 6.28f; } }
+            p.reset(); p.setAntiAlias(true); p.setColor(0xFFFFFFFF);
+            for (int i = 0; i < stx.length; i++) {
+                float tw = 0.5f + 0.5f * (float) Math.sin(now / 600.0 + sts[i]);
+                p.setAlpha((int) (60 + 195 * tw * (1f - clouds / 8f)));
+                c.drawCircle(stx[i] * w, sty[i] * h, 1f + (i % 3) * 0.7f, p);
+            }
+            p.setAlpha(255); p.setColor(0xFFF4F1E6); p.setShadowLayer(h * 0.05f, 0, 0, 0xFFCFC8FF);
+            c.drawCircle(w * 0.80f, h * 0.18f, h * 0.06f, p);
+            p.clearShadowLayer(); p.setColor(top);
+            c.drawCircle(w * 0.80f + h * 0.025f, h * 0.18f - h * 0.015f, h * 0.05f, p); // luna creciente
+        } else if (wDay && clouds < 7) {
+            p.reset(); p.setAntiAlias(true); p.setColor(0xFFFFE27A); p.setShadowLayer(h * 0.08f, 0, 0, 0xFFFFC23D);
+            float sx = w * 0.80f, sy = h * 0.20f;
+            c.drawCircle(sx, sy, h * 0.07f, p);
+            p.clearShadowLayer(); p.setStrokeWidth(h * 0.008f); p.setColor(0x88FFE27A);
+            for (int k = 0; k < 12; k++) { double a = k * Math.PI / 6 + now / 4000.0;
+                c.drawLine(sx + (float) Math.cos(a) * h * 0.10f, sy + (float) Math.sin(a) * h * 0.10f,
+                        sx + (float) Math.cos(a) * h * 0.14f, sy + (float) Math.sin(a) * h * 0.14f, p); }
+        }
+
+        // nubes que se desplazan
+        if (clouds > 0) {
+            if (cx0 == null || cx0.length != clouds) { cx0 = new float[clouds]; cy0 = new float[clouds]; cw0 = new float[clouds];
+                for (int i = 0; i < clouds; i++) { cx0[i] = rnd.nextFloat(); cy0[i] = 0.05f + rnd.nextFloat() * 0.35f; cw0[i] = 0.18f + rnd.nextFloat() * 0.2f; } }
+            float drift = (0.01f + wWind / 3000f) * dt;
+            p.reset(); p.setAntiAlias(true);
+            p.setColor(wDay ? (clouds > 5 ? 0xCC9AA3B2 : 0xEEFFFFFF) : 0xAA2A2F44);
+            for (int i = 0; i < clouds; i++) {
+                cx0[i] += drift; if (cx0[i] > 1.2f) cx0[i] = -0.3f;
+                float x = cx0[i] * w, y = cy0[i] * h, cw = cw0[i] * w;
+                rf.set(x, y, x + cw, y + cw * 0.28f); c.drawOval(rf, p);
+                c.drawCircle(x + cw * 0.35f, y + cw * 0.05f, cw * 0.17f, p);
+                c.drawCircle(x + cw * 0.62f, y + cw * 0.08f, cw * 0.13f, p);
+            }
+        }
+
+        // lluvia o nieve
+        if (rain || snow) {
+            int n = (int) ((snow ? 160 : 260) * heavy) + 40;
+            if (dx == null || dx.length != n) { dx = new float[n]; dy = new float[n];
+                for (int i = 0; i < n; i++) { dx[i] = rnd.nextFloat(); dy[i] = rnd.nextFloat(); } }
+            p.reset(); p.setAntiAlias(true);
+            float wind = 0.15f + wWind / 60f;
+            for (int i = 0; i < n; i++) {
+                if (snow) { dy[i] += dt * (0.08f + (i % 5) * 0.02f); dx[i] += dt * 0.03f * (float) Math.sin(now / 700.0 + i); }
+                else { dy[i] += dt * (1.1f + (i % 4) * 0.25f) * (0.7f + heavy * 0.6f); dx[i] += dt * wind * 0.3f; }
+                if (dy[i] > 1f) { dy[i] -= 1f; dx[i] = rnd.nextFloat(); }
+                if (dx[i] > 1f) dx[i] -= 1f;
+                float x = dx[i] * w, y = dy[i] * h;
+                if (snow) { p.setColor(0xDDFFFFFF); c.drawCircle(x, y, 1.5f + (i % 3), p); }
+                else { p.setColor(0x99BFD9FF); p.setStrokeWidth(1.6f); c.drawLine(x, y, x - wind * h * 0.015f, y - h * 0.035f, p); }
+            }
+        }
+        if (fog) { p.reset(); p.setColor(0x66C8CCD4); c.drawRect(0, h * 0.35f, w, h, p); }
+        if (storm) {
+            if (now > flashUntil + 4000 && rnd.nextFloat() < 0.01f) flashUntil = now + 120;
+            if (now < flashUntil) { p.reset(); p.setColor(0x99FFFFFF); c.drawRect(0, 0, w, h, p); }
+        }
+
+        // velocidad y datos
+        int fg = 0xFFFFFFFF;
+        text(c, String.valueOf(Math.round(shown)), w * 0.5f, h * 0.66f, h * 0.40f, fg, boldUp, Paint.Align.CENTER, h * 0.03f);
+        text(c, "km/h", w * 0.5f, h * 0.76f, h * 0.055f, 0xDDFFFFFF, boldUp, Paint.Align.CENTER, h * 0.01f);
+        String temp = Float.isNaN(wTemp) ? "--" : Math.round(wTemp) + "°";
+        text(c, temp, w * 0.06f, h * 0.16f, h * 0.10f, fg, boldUp, Paint.Align.LEFT, h * 0.015f);
+        text(c, wDesc(), w * 0.06f, h * 0.23f, h * 0.045f, 0xDDFFFFFF, boldUp, Paint.Align.LEFT, h * 0.01f);
+        text(c, time(), w * 0.94f, h * 0.93f, h * 0.05f, fg, boldUp, Paint.Align.RIGHT, h * 0.01f);
+        text(c, kmS() + " km · máx " + max, w * 0.06f, h * 0.93f, h * 0.045f, fg, boldUp, Paint.Align.LEFT, h * 0.01f);
     }
 }
