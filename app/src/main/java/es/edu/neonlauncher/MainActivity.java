@@ -97,8 +97,7 @@ public class MainActivity extends Activity implements LocationListener {
     private LedController led;
     private String lastSongKey = "";
     private TextView ledStatus;
-    private final View[] ledDots = new View[11];
-    static final int[] LED_COLORS = {0xFF2D95, 0xB26BFF, 0x3D4BFF, 0x2DE2E6, 0x2DFF6B, 0xF9F871, 0xFF9E2C, 0xFF2020, 0xFFFFFF};
+    static final int[] LED_COLORS = {0xFF0080, 0x8000FF, 0x0000FF, 0x00FFFF, 0x00FF00, 0xFFFF00, 0xFF6000, 0xFF0000, 0xFFFFFF};
     private LocationManager lm;
     private final ImageView[] icons = new ImageView[TILES];
     private final TextView[] labels = new TextView[TILES];
@@ -110,6 +109,7 @@ public class MainActivity extends Activity implements LocationListener {
                 maybeUpdateWeather();
                 whatsappTick();
                 bg.setMode(NeonBackgroundView.modeForHour(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)));
+                if (PREMIUM) refreshHomeData(false);
             }
             checkParked();
             handler.postDelayed(this, 1000);
@@ -123,6 +123,14 @@ public class MainActivity extends Activity implements LocationListener {
     /** Estilo: premium (por defecto) o neón. */
     static volatile boolean PREMIUM = true;
     static final int ACCENT = 0xFF8FDBFF; // azul hielo
+
+    /** De día el fondo es claro y los paneles son de cristal ahumado. */
+    static boolean DAY = false;
+    static boolean isDayNow() {
+        int hr = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+        return hr >= 8 && hr < 19;
+    }
+    static int glass() { return DAY ? 0x66101A26 : 0x1CFFFFFF; }
 
     static boolean isPremium(android.content.Context c) {
         return !c.getSharedPreferences("neon", MODE_PRIVATE).getBoolean("neonStyle", false);
@@ -150,8 +158,10 @@ public class MainActivity extends Activity implements LocationListener {
         super.onCreate(b);
         prefs = getSharedPreferences("neon", MODE_PRIVATE);
         PREMIUM = isPremium(this);
+        DAY = isDayNow();
         lm = (LocationManager) getSystemService(LOCATION_SERVICE);
 
+        if (PREMIUM) buildHome();
         FrameLayout root = new FrameLayout(this);
         bg = new NeonBackgroundView(this);
         root.addView(bg, new FrameLayout.LayoutParams(-1, -1));
@@ -166,7 +176,7 @@ public class MainActivity extends Activity implements LocationListener {
         left.setOrientation(LinearLayout.VERTICAL);
         left.setPadding(dp(26), dp(18), dp(18), dp(18));
         GradientDrawable panel = new GradientDrawable();
-        if (PREMIUM) { panel.setColor(0x1CFFFFFF); panel.setStroke(dp(1), 0x26FFFFFF); panel.setCornerRadius(dp(28)); }
+        if (PREMIUM) { panel.setColor(glass()); panel.setStroke(dp(1), 0x26FFFFFF); panel.setCornerRadius(dp(28)); }
         else { panel.setColor(0xB00A0618); panel.setCornerRadius(dp(24)); }
         left.setBackground(panel);
         LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(0, -1, 1f);
@@ -238,7 +248,9 @@ public class MainActivity extends Activity implements LocationListener {
         alp.rightMargin = dp(6);
         if (!PREMIUM) gauge.addView(new Decor.AmmoView(this), alp);
 
-        left.addView(makeLedRow(), new LinearLayout.LayoutParams(-1, dp(40)));
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-1, dp(52));
+        llp.topMargin = dp(8);
+        left.addView(makeLedRow(), llp);
 
         // Panel derecho: fila 1 = CarPlay grande + Mapa; fila 2 = Música, Radio, Ajustes, Apps
         LinearLayout grid = new LinearLayout(this);
@@ -315,13 +327,13 @@ public class MainActivity extends Activity implements LocationListener {
                 }, 20000);
             }
             introShown = true;
-            root.addView(new IntroView(this, PREMIUM ? "EDU DRIVE" : "NEON", greeting().toUpperCase(ES), PREMIUM), new FrameLayout.LayoutParams(-1, -1));
+            (PREMIUM ? homeRoot : root).addView(new IntroView(this, PREMIUM ? "EDU DRIVE" : "NEON", greeting().toUpperCase(ES), PREMIUM), new FrameLayout.LayoutParams(-1, -1));
             handler.postDelayed(new Runnable() {
                 @Override public void run() { showBanner(PREMIUM ? greeting() + "  ·  Buen viaje" : greeting() + " \u2605 Misión: disfrutar del viaje", PREMIUM ? ACCENT : 0xFFFF2D95); }
             }, 3400);
         }
 
-        setContentView(root);
+        setContentView(PREMIUM ? homeRoot : root);
         msm = (MediaSessionManager) getSystemService(MEDIA_SESSION_SERVICE);
         loadTrip();
         updateStats();
@@ -329,6 +341,60 @@ public class MainActivity extends Activity implements LocationListener {
     }
 
     // ---------- v3: saludo, banner, aparcado, trayecto, neón ----------
+    // ---------- pantalla principal nueva (premium) ----------
+    private void buildHome() {
+        Wx.load(this);
+        homeRoot = new FrameLayout(this);
+        homeRoot.setBackgroundColor(0xFF0B1322);
+        homeVideo = new WeatherVideo(this);
+        homeRoot.addView(homeVideo, new FrameLayout.LayoutParams(-1, -1));
+        home = new HomeOverlay(this, new HomeOverlay.Actions() {
+            @Override public void onDock(int i, boolean longPress) {
+                switch (i) {
+                    case 0: case 1: case 3: {           // CarPlay, Mapa, Radio
+                        int slot = i == 3 ? 3 : i;
+                        if (longPress) { pickApp(slot); break; }
+                        String pkg = slotPackage(slot);
+                        if (pkg == null) pickApp(slot); else Apps.launch(MainActivity.this, pkg);
+                        break;
+                    }
+                    case 2: if (longPress) pickNavApp(); else startSplit(); break;
+                    case 4: ledPalette(); break;
+                    case 5:
+                        if (longPress) { String pkg = slotPackage(4); if (pkg != null) Apps.launch(MainActivity.this, pkg); }
+                        else startActivity(new Intent(MainActivity.this, SettingsActivity.class));
+                        break;
+                    default: startActivity(new Intent(MainActivity.this, DrawerActivity.class));
+                }
+            }
+            @Override public void onTrip() { startActivity(new Intent(MainActivity.this, SpeedoActivity.class)); }
+            @Override public void onClockLong() { startActivity(new Intent(MainActivity.this, SettingsActivity.class)); }
+        });
+        homeRoot.addView(home, new FrameLayout.LayoutParams(-1, -1));
+        refreshHomeData(true);
+    }
+
+    /** Tiempo y tráfico: cada 15 minutos; el vídeo se revisa cada minuto (día, atardecer, noche). */
+    private void refreshHomeData(boolean force) {
+        if (home == null) return;
+        String key = Wx.videoKey();
+        home.videoKey = key;
+        homeVideo.show(key);
+        if (force || Wx.stale()) Wx.fetch(this, new Runnable() {
+            @Override public void run() {
+                String k = Wx.videoKey();
+                home.videoKey = k; homeVideo.show(k);
+                applyAutoLed();
+                home.invalidate();
+            }
+        });
+        if (force || Traffic.stale()) Traffic.fetch(Wx.lat, Wx.lon, new Runnable() {
+            @Override public void run() { home.invalidate(); }
+        });
+        applyAutoLed();
+        home.invalidate();
+    }
+
     private static String greeting() {
         int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
         if (h >= 6 && h < 13) return "Buenos días, Edu";
@@ -378,7 +444,7 @@ public class MainActivity extends Activity implements LocationListener {
     private void checkParked() {
         long now = System.currentTimeMillis();
         boolean idle = now - lastMoving > 120000 && now - lastTouch > 120000;
-        if (idle) setParked(true);
+        // pantalla de reposo desactivada (a petición)
         if (parked.getVisibility() == View.VISIBLE) {
             parkedClock.setText(clock.getText());
             parkedDate.setText(date.getText() + "   " + weather.getText());
@@ -507,107 +573,111 @@ public class MainActivity extends Activity implements LocationListener {
     }
 
     // ---------- LEDs ----------
+    private TextView ledPill;
+    private FrameLayout homeRoot;
+    private WeatherVideo homeVideo;
+    private HomeOverlay home;
+
     private View makeLedRow() {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        ledStatus = neonText(14, 0xFF777799);
-        ledStatus.setText("LED \u25CF");
-        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, -2);
-        sl.rightMargin = dp(6);
-        row.addView(ledStatus, sl);
-        for (int i = 0; i < LED_COLORS.length; i++) {
-            final int col = LED_COLORS[i];
-            final int idx = i;
-            View dot = new View(this);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(26), 1f);
-            lp.setMargins(dp(2), 0, dp(2), 0);
-            dot.setLayoutParams(lp);
-            dot.setClickable(true);
-            dot.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    prefs.edit().putString("ledMode", "manual").putInt("ledColor", col).putInt("ledSel", idx).apply();
-                    led.setColorForce(col);
-                    paintLedDots();
-                }
-            });
-            ledDots[i] = dot;
-            row.addView(dot);
-        }
-        // AUTO (color de la carátula) y apagar
-        TextView auto = neonText(13, Color.WHITE);
-        auto.setText("AUTO");
-        auto.setGravity(Gravity.CENTER);
-        auto.setClickable(true);
-        auto.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                prefs.edit().putString("ledMode", "auto").putInt("ledSel", 9).apply();
-                applyAutoLed();
-                paintLedDots();
-            }
+        ledPill = neonText(18, Color.WHITE);
+        ledPill.setGravity(Gravity.CENTER);
+        ledPill.setPadding(dp(16), 0, dp(16), 0);
+        ledPill.setClickable(true);
+        ledPill.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { ledPalette(); }
         });
-        LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(0, dp(26), 1.6f);
-        al.setMargins(dp(2), 0, dp(2), 0);
-        auto.setLayoutParams(al);
-        ledDots[9] = auto;
-        row.addView(auto);
-        TextView offB = neonText(13, 0xFF9999BB);
-        offB.setText("OFF");
-        offB.setGravity(Gravity.CENTER);
-        offB.setClickable(true);
-        offB.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                prefs.edit().putString("ledMode", "off").putInt("ledSel", 10).apply();
-                led.off();
-                paintLedDots();
-            }
-        });
-        LinearLayout.LayoutParams ol = new LinearLayout.LayoutParams(0, dp(26), 1.4f);
-        ol.setMargins(dp(2), 0, dp(2), 0);
-        offB.setLayoutParams(ol);
-        ledDots[10] = offB;
-        row.addView(offB);
+        ledPill.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(52)));
+        ledStatus = ledPill;
 
         led = LedController.get(this);
         led.setListener(new LedController.Listener() {
             @Override public void onLedState(boolean c) {
-                ledStatus.setTextColor(c ? 0xFF2DFF6B : 0xFF777799);
-                ledStatus.setShadowLayer(dp(3), 0, 0, c ? 0xFF2DFF6B : 0x00000000);
+                ledOn = c;
+                paintLedDots();
                 if (c && "auto".equals(prefs.getString("ledMode", "manual"))) applyAutoLed();
             }
         });
         paintLedDots();
-        return row;
+        return ledPill;
+    }
+
+    private boolean ledOn = false;
+    private android.app.Dialog ledDialog;
+
+    /** Paleta grande: botones de 90 dp, fáciles de pulsar conduciendo. */
+    private void ledPalette() {
+        android.widget.GridLayout grid = new android.widget.GridLayout(this);
+        grid.setColumnCount(4);
+        grid.setPadding(dp(16), dp(16), dp(16), dp(16));
+        grid.setBackgroundColor(0xF0101419);
+        int n = LED_COLORS.length + 2;
+        for (int i = 0; i < n; i++) {
+            final int idx = i;
+            TextView b = neonText(20, Color.WHITE);
+            b.setGravity(Gravity.CENTER);
+            GradientDrawable g = new GradientDrawable();
+            g.setCornerRadius(dp(22));
+            int sel = prefs.getInt("ledSel", -1);
+            if (i < LED_COLORS.length) {
+                g.setColor(0xFF000000 | LED_COLORS[i]);
+            } else {
+                b.setText(i == LED_COLORS.length ? "TIEMPO" : "OFF");
+                g.setColor(0xFF2A3038);
+            }
+            int selIdx = i < LED_COLORS.length ? i : (i == LED_COLORS.length ? 9 : 10);
+            g.setStroke(dp(sel == selIdx ? 4 : 1), sel == selIdx ? Color.WHITE : 0x44FFFFFF);
+            b.setBackground(g);
+            android.widget.GridLayout.LayoutParams lp = new android.widget.GridLayout.LayoutParams();
+            lp.width = dp(110); lp.height = dp(80);
+            lp.setMargins(dp(8), dp(8), dp(8), dp(8));
+            b.setLayoutParams(lp);
+            b.setClickable(true);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (idx < LED_COLORS.length) {
+                        int col = LED_COLORS[idx];
+                        prefs.edit().putString("ledMode", "manual").putInt("ledColor", col).putInt("ledSel", idx).apply();
+                        led.setColorForce(col);
+                    } else if (idx == LED_COLORS.length) {
+                        prefs.edit().putString("ledMode", "auto").putInt("ledSel", 9).apply();
+                        applyAutoLed();
+                    } else {
+                        prefs.edit().putString("ledMode", "off").putInt("ledSel", 10).apply();
+                        led.off();
+                    }
+                    paintLedDots();
+                    if (ledDialog != null) ledDialog.dismiss();
+                }
+            });
+            grid.addView(b);
+        }
+        ledDialog = new android.app.Dialog(this, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+        ledDialog.setContentView(grid);
+        ledDialog.show();
     }
 
     private void paintLedDots() {
+        if (ledPill == null) return;
         int sel = prefs.getInt("ledSel", -1);
-        for (int i = 0; i < ledDots.length; i++) {
-            GradientDrawable g = new GradientDrawable();
-            g.setCornerRadius(dp(13));
-            if (i < LED_COLORS.length) {
-                g.setColor(0xFF000000 | LED_COLORS[i]);
-                g.setStroke(dp(i == sel ? 3 : 1), i == sel ? Color.WHITE : 0x66FFFFFF);
-            } else {
-                g.setColor(i == sel ? 0x99FF2D95 : 0x55120A26);
-                g.setStroke(dp(i == sel ? 2 : 1), i == sel ? Color.WHITE : 0x66FFFFFF);
-            }
-            ledDots[i].setBackground(g);
-        }
+        String mode = prefs.getString("ledMode", "manual");
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(26));
+        int col = 0xFF000000 | prefs.getInt("ledColor", 0x0000FF);
+        if ("off".equals(mode)) { g.setColor(0xFF2A3038); ledPill.setText("\uD83D\uDCA1 LEDs  ·  apagados"); }
+        else if ("auto".equals(mode)) { g.setColor(0x66000000); ledPill.setText("\uD83D\uDCA1 LEDs  ·  TIEMPO"); }
+        else { g.setColor(col & 0xCCFFFFFF); ledPill.setText("\uD83D\uDCA1 LEDs"); }
+        g.setStroke(dp(2), ledOn ? 0xFF2DFF6B : 0x55FFFFFF);
+        ledPill.setBackground(g);
+        ledPill.setTextColor(Color.WHITE);
+        ledPill.setShadowLayer(dp(3), 0, 0, 0xCC000000);
     }
 
+    /** Modo TIEMPO: el color de los LEDs sigue al tiempo que hace (la música va por CarPlay y no se ve). */
     private void applyAutoLed() {
-        if (!"auto".equals(prefs.getString("ledMode", "manual"))) return;
-        Bitmap art = null;
-        if (controller != null && controller.getMetadata() != null) {
-            MediaMetadata m = controller.getMetadata();
-            art = m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
-            if (art == null) art = m.getBitmap(MediaMetadata.METADATA_KEY_ART);
-            if (art == null) art = m.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
-        }
-        int c = art != null ? LedController.dominantColor(art) : 0xFF2D95;
+        if (led == null || !"auto".equals(prefs.getString("ledMode", "manual"))) return;
+        int c = Wx.ledColor();
         led.setColor(c);
-        bg.setGridColor(0xFF000000 | c);
+        if (bg != null) bg.setGridColor(0xFF000000 | c);
     }
 
     private boolean hasBlePermission() {
@@ -888,7 +958,7 @@ public class MainActivity extends Activity implements LocationListener {
     private Drawable tileBg(int color) {
         if (PREMIUM) {
             GradientDrawable n = new GradientDrawable();
-            n.setColor(0x1CFFFFFF); n.setCornerRadius(dp(22)); n.setStroke(dp(1), 0x2EFFFFFF);
+            n.setColor(glass()); n.setCornerRadius(dp(22)); n.setStroke(dp(1), 0x2EFFFFFF);
             GradientDrawable pr = new GradientDrawable();
             pr.setColor(0x40FFFFFF); pr.setCornerRadius(dp(22)); pr.setStroke(dp(1), (color & 0x00FFFFFF) | 0x99000000);
             StateListDrawable sl = new StateListDrawable();
@@ -1036,6 +1106,12 @@ public class MainActivity extends Activity implements LocationListener {
     }
 
     private void updateClock() {
+        if (home != null) {
+            home.tripKm = tripKm; home.tripMs = tripMs; home.tripMax = tripMax;
+            home.weekKm = prefs.getFloat("wkKm", 0f);
+            home.greeting = greeting();
+            home.invalidate();
+        }
         Date now = new Date();
         clock.setText(new SimpleDateFormat("HH:mm", ES).format(now));
         String d = new SimpleDateFormat("EEEE dd/MM/yyyy", ES).format(now);
@@ -1071,6 +1147,7 @@ public class MainActivity extends Activity implements LocationListener {
     @Override protected void onResume() {
         super.onResume();
         if (PREMIUM != isPremium(this)) { recreate(); return; }
+        if (homeVideo != null) { homeVideo.resume(); refreshHomeData(false); }
         loadTrip();
         updateStats();
         refreshTiles();
@@ -1083,6 +1160,7 @@ public class MainActivity extends Activity implements LocationListener {
 
     @Override protected void onPause() {
         handler.removeCallbacks(clockTick);
+        if (homeVideo != null) homeVideo.pause();
         detachMedia();
         saveTrip();
         try { lm.removeUpdates(this); } catch (Exception ignored) { }
@@ -1104,6 +1182,7 @@ public class MainActivity extends Activity implements LocationListener {
         sightView.setColor(sc);
         bg.setGridColor(lerpColor(0xFFFF3CA0, sc, 0.6f));
         onTrip(l, kmh);
+        Wx.setPos(this, l.getLatitude(), l.getLongitude());
     }
     @Override public void onStatusChanged(String p, int s, Bundle e) { }
     @Override public void onProviderEnabled(String p) { }

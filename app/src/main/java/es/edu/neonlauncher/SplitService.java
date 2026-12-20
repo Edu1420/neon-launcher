@@ -6,59 +6,47 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.accessibility.AccessibilityEvent;
 
-/** Solo sirve para activar la pantalla dividida (navegador + velocímetro). No lee nada de la pantalla. */
+/** Solo sirve para activar la pantalla dividida (velocímetro + navegador). No lee nada de la pantalla. */
 public class SplitService extends AccessibilityService {
     private static SplitService inst;
     private final Handler h = new Handler(Looper.getMainLooper());
-    private String waitingFor;   // app de navegación que esperamos ver en primer plano
-    private boolean splitting;
+    private static long busyUntil = 0;
 
     static boolean enabled() { return inst != null; }
 
     @Override protected void onServiceConnected() { inst = this; }
     @Override public boolean onUnbind(Intent i) { inst = null; return super.onUnbind(i); }
+    @Override public void onAccessibilityEvent(AccessibilityEvent e) { }
     @Override public void onInterrupt() { }
 
-    @Override public void onAccessibilityEvent(AccessibilityEvent e) {
-        if (waitingFor == null || e.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
-        CharSequence pkg = e.getPackageName();
-        if (pkg != null && pkg.toString().startsWith(waitingFor)) {
-            waitingFor = null;
-            h.removeCallbacks(timeout);
-            h.postDelayed(new Runnable() { @Override public void run() { dock(); } }, 700);
-        }
-    }
-
-    /** Si el navegador tarda mucho en abrir, se divide igualmente. */
-    private final Runnable timeout = new Runnable() {
-        @Override public void run() { if (waitingFor != null) { waitingFor = null; dock(); } }
-    };
-
-    private void dock() {
-        if (splitting) return;
-        splitting = true;
-        performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN);
-        h.postDelayed(new Runnable() {
-            @Override public void run() {
-                Intent sp = new Intent(SplitService.this, SpeedoActivity.class);
-                sp.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT | Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
-                startActivity(sp);
-                splitting = false;
-            }
-        }, 1500);
-    }
-
-    /** Abre la app de navegación, espera a que esté delante, la ancla a un lado y pone el velocímetro en el otro. */
+    /** Paso 1: abre el velocímetro a pantalla completa avisando de que hay que dividir. */
     static void splitWith(String navPkg) {
         SplitService s = inst;
+        if (s == null || System.currentTimeMillis() < busyUntil) return;   // evita pulsaciones dobles
+        busyUntil = System.currentTimeMillis() + 8000;
+        Intent sp = new Intent(s, SpeedoActivity.class);
+        sp.putExtra("splitNav", navPkg);
+        sp.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        s.startActivity(sp);
+    }
+
+    /** Paso 2 (lo llama el velocímetro cuando ya está delante): ancla el velocímetro y abre el navegador al lado. */
+    static void speedoReady(final String navPkg) {
+        final SplitService s = inst;
         if (s == null) return;
-        Intent nav = s.getPackageManager().getLaunchIntentForPackage(navPkg);
-        if (nav == null) return;
-        nav.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        s.waitingFor = navPkg.startsWith("com.zjinnova.zlink") ? "com.zjinnova.zlink" : navPkg;
-        s.splitting = false;
-        s.h.removeCallbacks(s.timeout);
-        s.h.postDelayed(s.timeout, 7000);
-        s.startActivity(nav);
+        s.h.postDelayed(new Runnable() {
+            @Override public void run() {
+                s.performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN);
+                s.h.postDelayed(new Runnable() {
+                    @Override public void run() {
+                        Intent nav = s.getPackageManager().getLaunchIntentForPackage(navPkg);
+                        if (nav == null) return;
+                        nav.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT);
+                        s.startActivity(nav);
+                        busyUntil = System.currentTimeMillis() + 1500;
+                    }
+                }, 1300);
+            }
+        }, 500);
     }
 }

@@ -166,8 +166,46 @@ public class SettingsActivity extends Activity {
         col.addView(label("ESTILO", 24, 0xFF8FDBFF), lpTop());
         col.addView(toggle("\uD83C\uDF34 Estilo neón con palmeras (en vez del premium)", "neonStyle", false));
 
+        col.addView(label("VÍDEOS DEL TIEMPO (velocímetro)", 24, 0xFF8FDBFF), lpTop());
+        TextView vh = label("Elige un vídeo para cada tiempo (por ejemplo de pexels.com). Si falta alguno, se usa el dibujo.", 15, 0xFFB9C3CE);
+        col.addView(vh);
+        for (int k = 0; k < WeatherVideo.KEYS.length; k++) {
+            final String key = WeatherVideo.KEYS[k];
+            final String name = WeatherVideo.NAMES[k];
+            final Button b = new Button(this);
+            b.setText(videoLabel(name, key));
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    pendingVideo = key;
+                    android.content.Intent pick = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
+                    pick.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+                    pick.setType("video/*");
+                    try { startActivityForResult(pick, 77); }
+                    catch (Exception e) { Toast.makeText(SettingsActivity.this, "No hay selector de archivos en la radio", Toast.LENGTH_LONG).show(); }
+                }
+            });
+            b.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override public boolean onLongClick(View v) {
+                    Notifier.prefs(SettingsActivity.this).edit().remove("vid_" + key).apply();
+                    b.setText(videoLabel(name, key));
+                    Toast.makeText(SettingsActivity.this, "Vídeo quitado: " + name, Toast.LENGTH_SHORT).show();
+                    return true;
+                }
+            });
+            videoButtons.put(key, b);
+            col.addView(b);
+        }
+
+        col.addView(label("CÁMARA DE APARCAMIENTO", 24, 0xFF8FDBFF), lpTop());
+        Button cam = new Button(this);
+        cam.setText("\uD83D\uDCF7 Probar si Edu Drive puede ver la cámara");
+        cam.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { startActivity(new android.content.Intent(SettingsActivity.this, CameraTestActivity.class)); }
+        });
+        col.addView(cam);
+
         col.addView(label("ARRANQUE", 24, 0xFF2DE2E6), lpTop());
-        col.addView(toggle("\uD83D\uDE80 Abrir Neon solo al encender la radio", "autoOpen", true));
+        col.addView(toggle("\uD83D\uDE80 Abrir Edu Drive solo al encender la radio", "autoOpen", true));
         Button perm = new Button(this);
         perm.setText("Dar permiso para abrirse solo (mostrar sobre otras apps)");
         perm.setOnClickListener(new View.OnClickListener() {
@@ -176,13 +214,13 @@ public class SettingsActivity extends Activity {
                     startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                             android.net.Uri.parse("package:" + getPackageName())));
                 } catch (Exception e) {
-                    Toast.makeText(SettingsActivity.this, "Búscalo en Ajustes → Apps → Neon Launcher → Mostrar sobre otras apps", Toast.LENGTH_LONG).show();
+                    Toast.makeText(SettingsActivity.this, "Búscalo en Ajustes → Apps → Edu Drive → Mostrar sobre otras apps", Toast.LENGTH_LONG).show();
                 }
             }
         });
         col.addView(perm);
         Button home = new Button(this);
-        home.setText("Elegir Neon como pantalla de inicio");
+        home.setText("Elegir Edu Drive como pantalla de inicio");
         home.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 try {
@@ -212,5 +250,24 @@ public class SettingsActivity extends Activity {
         col.addView(foot);
 
         setContentView(root);
+    }
+
+    private String pendingVideo;
+    private final java.util.HashMap<String, Button> videoButtons = new java.util.HashMap<>();
+
+    private String videoLabel(String name, String key) {
+        return (Notifier.prefs(this).getString("vid_" + key, null) != null ? "\u2705 " : "\u2795 ") + name;
+    }
+
+    @Override protected void onActivityResult(int req, int res, android.content.Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != 77 || res != RESULT_OK || data == null || data.getData() == null || pendingVideo == null) return;
+        android.net.Uri u = data.getData();
+        try { getContentResolver().takePersistableUriPermission(u, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION); } catch (Exception ignored) { }
+        Notifier.prefs(this).edit().putString("vid_" + pendingVideo, u.toString()).apply();
+        Button b = videoButtons.get(pendingVideo);
+        int i = java.util.Arrays.asList(WeatherVideo.KEYS).indexOf(pendingVideo);
+        if (b != null && i >= 0) b.setText(videoLabel(WeatherVideo.NAMES[i], pendingVideo));
+        Toast.makeText(this, "Vídeo guardado", Toast.LENGTH_SHORT).show();
     }
 }

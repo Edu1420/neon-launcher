@@ -30,7 +30,7 @@ public class NeonBackgroundView extends View {
 
     /** Cambia el modo de cielo; repinta la capa fija si cambia. */
     public void setMode(int m) {
-        if (premium || m == mode) return;
+        if (m == mode) return;
         mode = m;
         if (getWidth() > 0) rebuild(getWidth(), getHeight());
     }
@@ -83,6 +83,19 @@ public class NeonBackgroundView extends View {
     private void drawStatic(Canvas c, int w, int h, float hz) {
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         if (premium) {
+            int md = mode < 0 ? modeForHour(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)) : mode;
+            if (md == 0) {          // día: cielo claro
+                p.setShader(new LinearGradient(0, 0, 0, h, new int[]{0xFF7FA7CF, 0xFFAFC6DD, 0xFFD9E2EA}, null, Shader.TileMode.CLAMP));
+                c.drawRect(0, 0, w, h, p);
+                p.setShader(new android.graphics.RadialGradient(w * 0.85f, -h * 0.1f, h * 0.9f, 0x66FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+                c.drawRect(0, 0, w, h, p);
+                return;
+            }
+            if (md == 1) {          // atardecer
+                p.setShader(new LinearGradient(0, 0, 0, h, new int[]{0xFF243651, 0xFF5B5F7E, 0xFFC98E6B}, null, Shader.TileMode.CLAMP));
+                c.drawRect(0, 0, w, h, p);
+                return;
+            }
             p.setShader(new LinearGradient(0, 0, w, h, 0xFF06080D, 0xFF0B1322, Shader.TileMode.CLAMP));
             c.drawRect(0, 0, w, h, p);
             p.setShader(new android.graphics.RadialGradient(w * 0.15f, h * 0.05f, h * 0.9f, 0x338FDBFF, 0x008FDBFF, Shader.TileMode.CLAMP));

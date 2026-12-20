@@ -38,7 +38,9 @@ import java.util.Locale;
 public class SpeedoActivity extends Activity implements LocationListener {
     private SpeedoView v;
     private MapView map;
-    private FrameLayout mapBox;
+    private FadeFrame mapBox;
+    private WeatherVideo videoFull;   // fondo a pantalla completa (tema Audi)
+    private ColorMatrixColorFilter dayTint;
     private LocationManager lm;
     private SharedPreferences prefs;
     private Location last;
@@ -46,6 +48,8 @@ public class SpeedoActivity extends Activity implements LocationListener {
     private float km; private long ms; private int max; private String day;
     private final Handler h = new Handler(Looper.getMainLooper());
     private View spacer;
+    private WeatherVideo video;
+    private int wCode = -1; private boolean wDay = true;
     private ArrowView arrow;
     private ColorMatrixColorFilter neonTint, premiumTint;
     private Location lastLimitAt; private long lastLimitT;
@@ -64,14 +68,21 @@ public class SpeedoActivity extends Activity implements LocationListener {
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(0xFF000000);
+        Wx.load(this);
+        videoFull = new WeatherVideo(this);
+        root.addView(videoFull, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         v = new SpeedoView(this);
-        row.addView(v, new LinearLayout.LayoutParams(0, -1, 1f));
+        FrameLayout cell = new FrameLayout(this);
+        video = new WeatherVideo(this);
+        cell.addView(video, new FrameLayout.LayoutParams(-1, -1));
+        cell.addView(v, new FrameLayout.LayoutParams(-1, -1));
+        row.addView(cell, new LinearLayout.LayoutParams(0, -1, 1f));
         spacer = new View(this);
         row.addView(spacer, new LinearLayout.LayoutParams(0, -1, 1f));
 
-        mapBox = new FrameLayout(this);
+        mapBox = new FadeFrame(this);
         map = new MapView(this);
         map.setTileSource(org.osmdroid.tileprovider.tilesource.TileSourceFactory.MAPNIK);
         map.setMultiTouchControls(true);
@@ -99,6 +110,15 @@ public class SpeedoActivity extends Activity implements LocationListener {
                 0, 0, 0, 1, 0});
         pm.preConcat(inv);
         premiumTint = new ColorMatrixColorFilter(pm);
+        // modo día: el mapa claro de siempre, algo más suave
+        ColorMatrix dm = new ColorMatrix();
+        dm.setSaturation(0.75f);
+        dm.postConcat(new ColorMatrix(new float[]{
+                0.92f, 0, 0, 0, 6,
+                0, 0.92f, 0, 0, 6,
+                0, 0, 0.95f, 0, 10,
+                0, 0, 0, 1, 0}));
+        dayTint = new ColorMatrixColorFilter(dm);
         mapBox.addView(map, new FrameLayout.LayoutParams(-1, -1));
         arrow = new ArrowView(this);
         mapBox.addView(arrow, new FrameLayout.LayoutParams(-1, -1));
@@ -115,6 +135,7 @@ public class SpeedoActivity extends Activity implements LocationListener {
             @Override public boolean onDoubleTap(MotionEvent e) {
                 v.weatherBg = !v.weatherBg;
                 prefs.edit().putBoolean("speedoWeatherBg", v.weatherBg).apply();
+                updateVideo();
                 android.widget.Toast.makeText(SpeedoActivity.this, v.weatherBg ? "Fondo con el tiempo real: activado" : "Fondo con el tiempo real: desactivado", android.widget.Toast.LENGTH_SHORT).show();
                 return true;
             }
@@ -124,7 +145,7 @@ public class SpeedoActivity extends Activity implements LocationListener {
                 updateMapVisibility();
                 return true;
             }
-            @Override public void onLongPress(MotionEvent e) { finish(); }
+            @Override public void onLongPress(MotionEvent e) { themeMenu(); }
             @Override public boolean onDown(MotionEvent e) { return true; }
         });
         v.setOnTouchListener(new View.OnTouchListener() {
@@ -132,6 +153,47 @@ public class SpeedoActivity extends Activity implements LocationListener {
         });
         root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+    }
+
+    private void themeMenu() {
+        String[] items = new String[SpeedoView.THEMES.length + 2];
+        for (int i = 0; i < SpeedoView.THEMES.length; i++) items[i] = (i == v.theme ? "\u25B6 " : "    ") + SpeedoView.THEMES[i];
+        items[items.length - 2] = (v.weatherBg ? "\u2705" : "\u2B1C") + " Fondo con el tiempo real";
+        items[items.length - 1] = "\u2716 Salir del velocímetro";
+        new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Tema del velocímetro")
+                .setItems(items, new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        if (w < SpeedoView.THEMES.length) {
+                            v.setTheme(w);
+                            prefs.edit().putInt("speedoTheme", v.theme).apply();
+                            updateMapVisibility();
+                        } else if (w == SpeedoView.THEMES.length) {
+                            v.weatherBg = !v.weatherBg;
+                            prefs.edit().putBoolean("speedoWeatherBg", v.weatherBg).apply();
+                            updateVideo();
+                        } else finish();
+                    }
+                }).show();
+    }
+
+    /** Vídeo real detrás cuando el tema muestra el tiempo. */
+    private void updateVideo() {
+        String key = Wx.videoKey();
+        if (v.theme == SpeedoView.COCKPIT) {
+            video.show(null);
+            videoFull.setShiftY(key.equals("atardecer") ? 0.30f : 0f);
+            videoFull.show(key);
+            v.videoOn = false;
+            v.night = Wx.isNight();
+            map.getOverlayManager().getTilesOverlay().setColorFilter(v.night ? premiumTint : dayTint);
+            return;
+        }
+        videoFull.show(null);
+        boolean wantsWeather = v.theme == SpeedoView.CLIMA || (v.weatherBg && v.theme != 3);
+        boolean on = wantsWeather && video.show(key);
+        if (!wantsWeather) video.show(null);
+        v.videoOn = on;
     }
 
     private boolean narrow() {
@@ -146,21 +208,48 @@ public class SpeedoActivity extends Activity implements LocationListener {
         mapBox.setVisibility(show ? View.VISIBLE : View.GONE);
         spacer.setVisibility(clima ? View.VISIBLE : View.GONE);
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mapBox.getLayoutParams();
+        int H = getWindow().getDecorView().getHeight() > 0 ? getWindow().getDecorView().getHeight() : getResources().getDisplayMetrics().heightPixels;
         if (clima) {
             lp.width = getWindow().getDecorView().getWidth() > 0 ? getWindow().getDecorView().getWidth() / 2 : getResources().getDisplayMetrics().widthPixels / 2;
             lp.gravity = android.view.Gravity.END;
-        } else { lp.width = -1; lp.gravity = android.view.Gravity.NO_GRAVITY; }
+            lp.topMargin = 0;
+        } else {
+            lp.width = -1; lp.gravity = android.view.Gravity.NO_GRAVITY;
+            lp.topMargin = cockpit ? (int) (H * 0.36f) : 0;   // Audi: el mapa es el "suelo" bajo el cielo
+        }
         mapBox.setLayoutParams(lp);
-        map.getOverlayManager().getTilesOverlay().setColorFilter(cockpit ? premiumTint : neonTint);
+        mapBox.fade = cockpit;
+        mapBox.invalidate();
+        map.getOverlayManager().getTilesOverlay().setColorFilter(cockpit ? (Wx.isNight() ? premiumTint : dayTint) : neonTint);
         map.getController().setZoom(cockpit ? 17.0 : 16.5);
         arrow.premium = cockpit;
+        arrow.setVisibility(cockpit ? View.GONE : View.VISIBLE);   // en el Audi el coche lo dibuja el velocímetro
         arrow.invalidate();
         fetchWeather(true);
+        updateVideo();
     }
 
     @Override public void onMultiWindowModeChanged(boolean inMulti) {
         super.onMultiWindowModeChanged(inMulti);
         updateMapVisibility();
+    }
+
+    /** Contenedor del mapa que difumina su parte de arriba para fundirse con el cielo. */
+    static class FadeFrame extends FrameLayout {
+        boolean fade;
+        private final Paint mp = new Paint();
+        FadeFrame(android.content.Context c) {
+            super(c);
+            mp.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN));
+        }
+        @Override protected void dispatchDraw(Canvas c) {
+            if (!fade || getHeight() == 0) { super.dispatchDraw(c); return; }
+            int l = c.saveLayer(0, 0, getWidth(), getHeight(), null);
+            super.dispatchDraw(c);
+            mp.setShader(new android.graphics.LinearGradient(0, 0, 0, getHeight() * 0.38f, 0x00000000, 0xF5000000, android.graphics.Shader.TileMode.CLAMP));
+            c.drawRect(0, 0, getWidth(), getHeight(), mp);
+            c.restoreToCount(l);
+        }
     }
 
     /** Flecha neón en el centro del mapa (el mapa se centra en el coche). */
@@ -186,6 +275,7 @@ public class SpeedoActivity extends Activity implements LocationListener {
     @Override protected void onResume() {
         super.onResume();
         map.onResume();
+        video.resume();
         day = prefs.getString("tripDay", "");
         if (!today().equals(day)) { day = today(); km = 0; ms = 0; max = 0; }
         else { km = prefs.getFloat("tripKm", 0f); ms = prefs.getLong("tripMs", 0); max = prefs.getInt("tripMax", 0); }
@@ -197,7 +287,14 @@ public class SpeedoActivity extends Activity implements LocationListener {
         } catch (Exception ignored) { }
         h.post(weatherTick);
         h.post(songTick);
+        String nav = getIntent().getStringExtra("splitNav");
+        if (nav != null) {
+            getIntent().removeExtra("splitNav");
+            if (!narrow()) SplitService.speedoReady(nav);
+        }
     }
+
+    @Override protected void onNewIntent(android.content.Intent i) { super.onNewIntent(i); setIntent(i); }
 
     @Override protected void onPause() {
         h.removeCallbacks(weatherTick);
@@ -205,6 +302,7 @@ public class SpeedoActivity extends Activity implements LocationListener {
         saveRoute();
         try { lm.removeUpdates(this); } catch (Exception ignored) { }
         map.onPause();
+        video.pause();
         prefs.edit().putString("tripDay", day).putFloat("tripKm", km).putLong("tripMs", ms).putInt("tripMax", max).apply();
         super.onPause();
     }
@@ -319,36 +417,14 @@ public class SpeedoActivity extends Activity implements LocationListener {
     }
 
     private void fetchWeather(boolean force) {
-        long now = System.currentTimeMillis();
-        if (!force && now - lastWeather < 15 * 60000L) return;
-        if (force && now - lastWeather < 60000L) return;
-        lastWeather = now;
-        double lat = 36.72, lon = -4.42;
-        try {
-            Location l = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
-            if (l != null) { lat = l.getLatitude(); lon = l.getLongitude(); }
-        } catch (Exception ignored) { }
-        final String url = String.format(Locale.US,
-                "https://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f&current=temperature_2m,weather_code,is_day,wind_speed_10m&timezone=auto",
-                lat, lon);
-        new Thread(new Runnable() {
-            @Override public void run() {
-                try {
-                    HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
-                    con.setConnectTimeout(8000); con.setReadTimeout(8000);
-                    BufferedReader br = new BufferedReader(new InputStreamReader(con.getInputStream(), "UTF-8"));
-                    StringBuilder sb = new StringBuilder(); String line;
-                    while ((line = br.readLine()) != null) sb.append(line);
-                    br.close();
-                    JSONObject cur = new JSONObject(sb.toString()).getJSONObject("current");
-                    final int code = cur.getInt("weather_code");
-                    final boolean isDay = cur.optInt("is_day", 1) == 1;
-                    final float temp = (float) cur.getDouble("temperature_2m");
-                    final float wind = (float) cur.optDouble("wind_speed_10m", 0);
-                    h.post(new Runnable() { @Override public void run() { v.setWeather(code, isDay, temp, wind); } });
-                } catch (Exception e) { lastWeather = 0; }
-            }
-        }).start();
+        applyWx();
+        if (force || Wx.stale()) Wx.fetch(this, new Runnable() { @Override public void run() { applyWx(); } });
+    }
+
+    private void applyWx() {
+        if (Wx.codeNow() >= 0) v.setWeather(Wx.code, !Wx.isNight(), Wx.temp, Wx.wind);
+        wCode = Wx.codeNow(); wDay = !Wx.isNight();
+        updateVideo();
     }
 
     @Override public void onLocationChanged(Location l) {
@@ -367,6 +443,7 @@ public class SpeedoActivity extends Activity implements LocationListener {
         }
         last = l; lastT = now;
         if (l.hasAltitude()) v.setAlt((int) Math.round(l.getAltitude()));
+        Wx.setPos(this, l.getLatitude(), l.getLongitude());
         if (kmh >= 3) addRoute(l);
         if (v.theme >= SpeedoView.COCKPIT) checkLimit(l);
         if (kmh > max && kmh < 260) max = kmh;

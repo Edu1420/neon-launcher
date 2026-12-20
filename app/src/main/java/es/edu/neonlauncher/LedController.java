@@ -74,7 +74,18 @@ final class LedController {
     /** Al pulsar un botón: siempre se manda aunque sea el mismo color. */
     void setColorForce(int rgb) { lastSent = -1; setColor(rgb); }
 
+    /** El controlador solo acepta colores "puros" como los que manda su app: el canal más bajo a 0 y el más alto a FF. */
+    static int saturate(int rgb) {
+        int r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255;
+        if (r == g && g == b) return r < 40 ? 0 : 0xFFFFFF; // negro o blanco
+        int mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b));
+        if (mx - mn < 1) return rgb & 0xFFFFFF;
+        r = (r - mn) * 255 / (mx - mn); g = (g - mn) * 255 / (mx - mn); b = (b - mn) * 255 / (mx - mn);
+        return (r << 16) | (g << 8) | b;
+    }
+
     void setColor(int rgb) {
+        rgb = saturate(rgb);
         pending = rgb & 0xFFFFFF;
         if (!started) start();
     }
