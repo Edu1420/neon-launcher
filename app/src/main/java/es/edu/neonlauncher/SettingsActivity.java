@@ -170,13 +170,13 @@ public class SettingsActivity extends Activity {
         TextView vh = label("Elige un vídeo para cada tiempo (por ejemplo de pexels.com). Si falta alguno, se usa el dibujo.", 15, 0xFFB9C3CE);
         col.addView(vh);
         for (int k = 0; k < WeatherVideo.KEYS.length; k++) {
-            final String key = WeatherVideo.KEYS[k];
+            final String vkey = WeatherVideo.KEYS[k];
             final String name = WeatherVideo.NAMES[k];
-            final Button b = new Button(this);
-            b.setText(videoLabel(name, key));
-            b.setOnClickListener(new View.OnClickListener() {
+            final Button vb = new Button(this);
+            vb.setText(videoLabel(name, vkey));
+            vb.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    pendingVideo = key;
+                    pendingVideo = vkey;
                     android.content.Intent pick = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
                     pick.addCategory(android.content.Intent.CATEGORY_OPENABLE);
                     pick.setType("video/*");
@@ -184,16 +184,16 @@ public class SettingsActivity extends Activity {
                     catch (Exception e) { Toast.makeText(SettingsActivity.this, "No hay selector de archivos en la radio", Toast.LENGTH_LONG).show(); }
                 }
             });
-            b.setOnLongClickListener(new View.OnLongClickListener() {
+            vb.setOnLongClickListener(new View.OnLongClickListener() {
                 @Override public boolean onLongClick(View v) {
-                    Notifier.prefs(SettingsActivity.this).edit().remove("vid_" + key).apply();
-                    b.setText(videoLabel(name, key));
+                    Notifier.prefs(SettingsActivity.this).edit().remove("vid_" + vkey).apply();
+                    vb.setText(videoLabel(name, vkey));
                     Toast.makeText(SettingsActivity.this, "Vídeo quitado: " + name, Toast.LENGTH_SHORT).show();
                     return true;
                 }
             });
-            videoButtons.put(key, b);
-            col.addView(b);
+            videoButtons.put(vkey, vb);
+            col.addView(vb);
         }
 
         col.addView(label("CÁMARA DE APARCAMIENTO", 24, 0xFF8FDBFF), lpTop());
