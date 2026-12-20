@@ -246,7 +246,7 @@ public class CameraProbeActivity extends Activity {
                     }
                 }
             }
-            interrogate("192.168.10.1", new int[]{8082, 9999, 5037});
+            crawl("192.168.10.1", 8082);
             if (deep) deepScan(hosts);
             out("\nFIN. Pulsa \"Copiar resultado\" o haz una foto y mándamela.");
         } catch (Exception e) {
@@ -353,6 +353,63 @@ public class CameraProbeActivity extends Activity {
         }
         ds.close();
         if (got == 0) out("  UDP: sin respuestas");
+    }
+
+    // ---------- v12: recorrer la web de la cámara (puerto 8082) ----------
+    private String httpGet(String host, int port, String path, int max) {
+        Socket s = null;
+        try {
+            s = net.getSocketFactory().createSocket();
+            s.connect(new InetSocketAddress(host, port), 1500);
+            s.setSoTimeout(2500);
+            s.getOutputStream().write(("GET " + path + " HTTP/1.0\r\nHost: " + host + "\r\nConnection: close\r\n\r\n")
+                    .getBytes(StandardCharsets.ISO_8859_1));
+            InputStream in = s.getInputStream();
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] b = new byte[4096]; int r;
+            while ((r = in.read(b)) > 0 && bo.size() < max) bo.write(b, 0, r);
+            return new String(bo.toByteArray(), StandardCharsets.ISO_8859_1);
+        } catch (Exception e) {
+            return "";
+        } finally { try { if (s != null) s.close(); } catch (Exception ignored) { } }
+    }
+
+    private void crawl(String host, int port) {
+        out("\n### Recorriendo http://" + host + ":" + port);
+        java.util.ArrayDeque<String> q = new java.util.ArrayDeque<>();
+        Set<String> seen = new LinkedHashSet<>();
+        String[] guesses = {"/", "/../", "/%2e%2e/", "/mnt/", "/mnt/sdcard/", "/mnt/mmc/", "/mnt/SDCARD/", "/sdcard/", "/media/",
+                "/DCIM/", "/Movie/", "/Normal/", "/tmp/", "/var/", "/etc/", "/customer/", "/config/", "/app/", "/bin/",
+                "/home/", "/data/", "/usr/", "/root/", "/proc/", "/misc/", "/appconfigs/", "/vendor/"};
+        for (String g : guesses) q.add(g);
+        int files = 0;
+        while (!q.isEmpty() && seen.size() < 200) {
+            String path = q.poll();
+            if (!seen.add(path)) continue;
+            String r = httpGet(host, port, path, 60000);
+            String fl = firstLine(r);
+            if (!fl.contains(" 200")) { if (!fl.isEmpty() && !fl.contains("404")) out("  " + path + " → " + fl); continue; }
+            String body = r.contains("\r\n\r\n") ? r.substring(r.indexOf("\r\n\r\n") + 4) : r;
+            if (!body.contains("Index of")) {
+                files++;
+                if (files <= 40) out("  📄 " + path + "  (" + body.length() + " b) " + printable(body.length() > 100 ? body.substring(0, 100) : body));
+                continue;
+            }
+            StringBuilder line = new StringBuilder("  📁 " + path + " :");
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("href=\"([^\"?#]+)\"").matcher(body);
+            while (m.find()) {
+                String href = m.group(1);
+                if (href.startsWith("http") || href.equals("../") || href.equals("..")) continue;
+                String child = href.startsWith("/") ? href : path + href;
+                if (child.length() > 120) continue;
+                String name = child.substring(child.lastIndexOf('/', child.length() - 2) + 1);
+                line.append(' ').append(name);
+                if (child.endsWith("/")) { if (!seen.contains(child) && child.split("/").length < 9) q.add(child); }
+                else if (child.matches(".*\\.(ini|cfg|conf|json|xml|txt|sh|log)$")) q.add(child);
+            }
+            out(line.toString());
+        }
+        out("  (" + seen.size() + " rutas revisadas)");
     }
 
     // ---------- v11: preguntar a cada puerto qué protocolo habla ----------
