@@ -32,7 +32,12 @@ import java.io.OutputStream;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ConnectException;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -234,12 +239,128 @@ public class CameraProbeActivity extends Activity {
                     }
                 }
             }
+            deepScan(hosts);
             out("\nFIN. Pulsa \"Copiar resultado\" o haz una foto y mándamela.");
         } catch (Exception e) {
             out("Error: " + e);
         } finally {
             running = false;
         }
+    }
+
+    // ---------- v10: escaneo profundo ----------
+    private void deepScan(Set<String> knownHosts) throws Exception {
+        // 1) DHCP de la wifi
+        String prefix = "192.168.10.";
+        try {
+            android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+            android.net.DhcpInfo d = wm.getDhcpInfo();
+            out("\nDHCP: servidor " + ip(d.serverAddress) + "  puerta " + ip(d.gateway) + "  yo " + ip(d.ipAddress));
+            String me = ip(d.ipAddress);
+            prefix = me.substring(0, me.lastIndexOf('.') + 1);
+            if (d.serverAddress != 0) knownHosts.add(ip(d.serverAddress));
+        } catch (Exception e) { out("DHCP: no disponible"); }
+
+        // 2) ¿quién hay en la red? (barrido rápido de puertos comunes + "rechazado" = vivo)
+        out("Barriendo " + prefix + "1-254 …");
+        final int[] quick = {80, 554, 8080, 8081, 3333, 8000, 6035, 7070, 8192, 443};
+        final List<String> alive = Collections.synchronizedList(new ArrayList<String>());
+        ExecutorService ex = Executors.newFixedThreadPool(48);
+        for (int i = 1; i <= 254; i++) {
+            final String host = prefix + i;
+            ex.submit(new Runnable() {
+                @Override public void run() {
+                    for (int p : quick) {
+                        int r = tcp(host, p, 350);
+                        if (r == 1) { alive.add(host + " (puerto " + p + " ABIERTO)"); return; }
+                        if (r == 0) { alive.add(host + " (responde, " + p + " cerrado)"); return; }
+                    }
+                }
+            });
+        }
+        ex.shutdown();
+        ex.awaitTermination(90, TimeUnit.SECONDS);
+        out("Aparatos que responden: " + (alive.isEmpty() ? "ninguno por TCP" : alive.toString()));
+        for (String a : alive) knownHosts.add(a.substring(0, a.indexOf(' ')));
+
+        // 3) escaneo completo de puertos TCP del servidor DHCP / .1
+        String target = knownHosts.iterator().next();
+        for (String hh : knownHosts) if (hh.endsWith(".1")) { target = hh; break; }
+        out("Escaneando los 65535 puertos TCP de " + target + " …");
+        final String tgt = target;
+        final List<Integer> open = Collections.synchronizedList(new ArrayList<Integer>());
+        final AtomicInteger refused = new AtomicInteger(), timeouts = new AtomicInteger();
+        ExecutorService ex2 = Executors.newFixedThreadPool(96);
+        for (int p = 1; p <= 65535; p++) {
+            final int port = p;
+            ex2.submit(new Runnable() {
+                @Override public void run() {
+                    int r = tcp(tgt, port, 250);
+                    if (r == 1) open.add(port); else if (r == 0) refused.incrementAndGet(); else timeouts.incrementAndGet();
+                }
+            });
+        }
+        ex2.shutdown();
+        ex2.awaitTermination(10, TimeUnit.MINUTES);
+        Collections.sort(open);
+        out("TCP " + tgt + ": abiertos " + open + " · rechazados " + refused.get() + " · sin respuesta " + timeouts.get());
+
+        // 4) sondas UDP (protocolos P2P típicos de cámaras chinas)
+        out("Probando UDP…");
+        byte[][] probes = {
+                {(byte) 0xF1, 0x30, 0x00, 0x00},                 // PPPP / CS2 LAN search
+                {(byte) 0xF1, 0x00, 0x00, 0x00},                 // PPPP hello
+                "{\"cmd\":\"getinfo\"}".getBytes(StandardCharsets.US_ASCII),
+                "hello".getBytes(StandardCharsets.US_ASCII)};
+        int[] uports = {32108, 32100, 8600, 10000, 8000, 8080, 8081, 6666, 7777, 5555, 3333, 9999, 20000, 20001, 8888, 1900, 50000};
+        String bcast = prefix + "255";
+        DatagramSocket ds = new DatagramSocket();
+        try { net.bindSocket(ds); } catch (Exception ignored) { }
+        ds.setBroadcast(true);
+        ds.setSoTimeout(400);
+        for (int up : uports) {
+            for (byte[] pr : probes) {
+                for (String dst : new String[]{tgt, bcast}) {
+                    try { ds.send(new DatagramPacket(pr, pr.length, InetAddress.getByName(dst), up)); } catch (Exception ignored) { }
+                }
+            }
+        }
+        long end = System.currentTimeMillis() + 4000;
+        byte[] buf = new byte[1500];
+        int got = 0;
+        while (System.currentTimeMillis() < end) {
+            try {
+                DatagramPacket rp = new DatagramPacket(buf, buf.length);
+                ds.receive(rp);
+                got++;
+                StringBuilder hx = new StringBuilder();
+                for (int i = 0; i < Math.min(rp.getLength(), 48); i++) hx.append(String.format("%02x", buf[i] & 255));
+                out("  ✓ UDP de " + rp.getAddress().getHostAddress() + ":" + rp.getPort() + " → " + hx
+                        + "  \"" + printable(new String(buf, 0, Math.min(rp.getLength(), 80), StandardCharsets.ISO_8859_1)) + "\"");
+            } catch (SocketTimeoutException ignored) {
+            } catch (Exception e) { break; }
+        }
+        ds.close();
+        if (got == 0) out("  UDP: sin respuestas");
+    }
+
+    /** 1 = abierto, 0 = rechazado (el aparato existe), -1 = sin respuesta. */
+    private int tcp(String host, int port, int timeout) {
+        Socket s = null;
+        try {
+            s = net.getSocketFactory().createSocket();
+            s.connect(new InetSocketAddress(host, port), timeout);
+            return 1;
+        } catch (ConnectException e) {
+            String m = String.valueOf(e.getMessage());
+            return m.contains("ECONNREFUSED") || m.contains("refused") ? 0 : -1;
+        } catch (Exception e) {
+            return -1;
+        } finally { try { if (s != null) s.close(); } catch (Exception ignored) { } }
+    }
+
+    private static String ip(int v) {
+        return (v & 255) + "." + ((v >> 8) & 255) + "." + ((v >> 16) & 255) + "." + ((v >> 24) & 255);
     }
 
     private String talk(String host, int port, String req) {
