@@ -843,6 +843,8 @@ public class MainActivity extends Activity implements LocationListener {
 
         TextView label = neonText(i == 0 ? (PREMIUM ? 24 : 30) : (PREMIUM ? 14 : 17), color);
         if (PREMIUM) label.setLetterSpacing(0.14f);
+        label.setSingleLine(true);
+        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
         label.setGravity(Gravity.CENTER);
         label.setAllCaps(true);
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-2, -2);

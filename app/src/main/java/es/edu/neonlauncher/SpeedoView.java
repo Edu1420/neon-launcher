@@ -44,7 +44,7 @@ public class SpeedoView extends View {
     void setWeather(int code, boolean day, float temp, float wind) { wCode = code; wDay = day; wTemp = temp; wWind = wind; }
     static final int CLIMA = 10, COCKPIT = 11;
     boolean weatherBg = false;
-    private boolean bgNow = false;
+    private boolean bgNow = false, narrowNow = false;
     String song = "";
     int limit = -1, alt = 0;
     float[] routeX, routeY;
@@ -77,9 +77,10 @@ public class SpeedoView extends View {
 
         int w = getWidth(), h0 = getHeight();
         boolean narrow = w < h0 * 1.3f;           // media pantalla: se dibuja en una franja centrada
-        int h = narrow ? (int) (w / 1.7f) : h0;
+        int h = narrow ? (int) Math.min(h0, w / 1.15f) : h0;
         bgNow = weatherBg && theme != CLIMA && theme != COCKPIT && theme != 3;
-        if (bgNow) weatherScene(c, w, h0);
+        narrowNow = narrow;
+        if (bgNow || (narrow && theme == CLIMA)) weatherScene(c, w, h0);
         else if (narrow && theme != COCKPIT) c.drawColor(0xFF000000);
         c.save();
         if (narrow) c.translate(0, (h0 - h) / 2f);
@@ -680,7 +681,7 @@ public class SpeedoView extends View {
     }
 
     private void weather(Canvas c, int w, int h) {
-        weatherScene(c, w, h);
+        if (!narrowNow) weatherScene(c, w, h);
         // velocidad y datos
         int fg = 0xFFFFFFFF;
         text(c, String.valueOf(Math.round(shown)), w * 0.5f, h * 0.66f, h * 0.40f, fg, boldUp, Paint.Align.CENTER, h * 0.03f);
