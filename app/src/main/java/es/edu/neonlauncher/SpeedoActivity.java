@@ -73,25 +73,32 @@ public class SpeedoActivity extends Activity implements LocationListener {
 
         mapBox = new FrameLayout(this);
         map = new MapView(this);
-        map.setTileSource(new XYTileSource("CartoDark", 0, 19, 256, ".png", new String[]{
-                "https://a.basemaps.cartocdn.com/dark_all/", "https://b.basemaps.cartocdn.com/dark_all/",
-                "https://c.basemaps.cartocdn.com/dark_all/"}, "© OpenStreetMap © CARTO"));
+        map.setTileSource(org.osmdroid.tileprovider.tilesource.TileSourceFactory.MAPNIK);
         map.setMultiTouchControls(true);
         map.getController().setZoom(16.5);
         map.setTilesScaledToDpi(true);
         // tinte neón: carreteras lilas/rosas sobre fondo azul noche
-        ColorMatrix cm = new ColorMatrix(new float[]{
-                1.6f, 0, 0, 0, 10,
-                0, 0.9f, 0, 0, 0,
-                0, 0, 2.2f, 0, 30,
+        // OpenStreetMap es claro: se invierte y se pasa a gris, y luego se tiñe
+        ColorMatrix inv = new ColorMatrix(new float[]{
+                -0.30f, -0.59f, -0.11f, 0, 255,
+                -0.30f, -0.59f, -0.11f, 0, 255,
+                -0.30f, -0.59f, -0.11f, 0, 255,
                 0, 0, 0, 1, 0});
+        ColorMatrix cm = new ColorMatrix(new float[]{
+                0.75f, 0, 0, 0, 10,
+                0, 0.45f, 0, 0, 0,
+                0, 0, 1.15f, 0, 25,
+                0, 0, 0, 1, 0});
+        cm.preConcat(inv);
         neonTint = new ColorMatrixColorFilter(cm);
         // premium: gris azulado neutro, sin tinte neón
-        premiumTint = new ColorMatrixColorFilter(new ColorMatrix(new float[]{
-                0.9f, 0, 0, 0, 0,
-                0, 1.0f, 0, 0, 4,
-                0, 0, 1.25f, 0, 12,
-                0, 0, 0, 1, 0}));
+        ColorMatrix pm = new ColorMatrix(new float[]{
+                0.55f, 0, 0, 0, 0,
+                0, 0.62f, 0, 0, 2,
+                0, 0, 0.78f, 0, 10,
+                0, 0, 0, 1, 0});
+        pm.preConcat(inv);
+        premiumTint = new ColorMatrixColorFilter(pm);
         mapBox.addView(map, new FrameLayout.LayoutParams(-1, -1));
         arrow = new ArrowView(this);
         mapBox.addView(arrow, new FrameLayout.LayoutParams(-1, -1));
@@ -132,6 +139,7 @@ public class SpeedoActivity extends Activity implements LocationListener {
     }
 
     private void updateMapVisibility() {
+        v.splitMode = narrow();
         boolean cockpit = v.theme == SpeedoView.COCKPIT;
         boolean clima = v.theme == SpeedoView.CLIMA && !narrow();
         boolean show = cockpit || clima;
@@ -169,7 +177,7 @@ public class SpeedoActivity extends Activity implements LocationListener {
             c.drawPath(a, p);
             p.clearShadowLayer(); p.setColor(premium ? 0xFFFFFFFF : 0xFF000000); p.setAlpha(premium ? 90 : 140);
             p.setTextSize(getHeight() * 0.025f);
-            c.drawText("© OpenStreetMap © CARTO", 8, getHeight() - 8, p);
+            c.drawText("© OpenStreetMap", 8, getHeight() - 8, p);
         }
     }
 

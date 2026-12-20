@@ -45,6 +45,7 @@ public class SpeedoView extends View {
     static final int CLIMA = 10, COCKPIT = 11;
     boolean weatherBg = false;
     private boolean bgNow = false, narrowNow = false;
+    boolean splitMode = false;
     String song = "";
     int limit = -1, alt = 0;
     float[] routeX, routeY;
@@ -76,7 +77,7 @@ public class SpeedoView extends View {
         shownHeading = (shownHeading + dh * 0.15f + 360f) % 360f;
 
         int w = getWidth(), h0 = getHeight();
-        boolean narrow = w < h0 * 1.3f;           // media pantalla: se dibuja en una franja centrada
+        boolean narrow = splitMode && w < h0 * 1.3f; // solo en pantalla dividida           // media pantalla: se dibuja en una franja centrada
         int h = narrow ? (int) Math.min(h0, w / 1.15f) : h0;
         bgNow = weatherBg && theme != CLIMA && theme != COCKPIT && theme != 3;
         narrowNow = narrow;

@@ -857,13 +857,11 @@ public class MainActivity extends Activity implements LocationListener {
                 if (i == SLOTS) {
                     startActivity(new Intent(MainActivity.this, DrawerActivity.class));
                 } else if (i == CLAUDE) {
-                    if (!Apps.launch(MainActivity.this, CLAUDE_PKG)) {
-                        try {
-                            startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=" + CLAUDE_PKG)));
-                        } catch (Exception e) {
-                            startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://play.google.com/store/apps/details?id=" + CLAUDE_PKG)));
-                        }
-                    }
+                    // la app oficial no pasa la verificación de Google Play en la radio: se abre claude.ai en el navegador
+                    Intent web = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://claude.ai/new"));
+                    web.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    if (Apps.installed(MainActivity.this, "com.android.chrome")) web.setPackage("com.android.chrome");
+                    try { startActivity(web); } catch (Exception e) { web.setPackage(null); startActivity(web); }
                 } else if (i == SPLIT) {
                     startSplit();
                 } else {
