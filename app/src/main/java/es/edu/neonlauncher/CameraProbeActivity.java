@@ -65,6 +65,7 @@ public class CameraProbeActivity extends Activity {
     private ConnectivityManager.NetworkCallback cb;
     private Network net;
     private volatile boolean running = false;
+    private volatile boolean deep = false;
 
     int dp(float v) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
@@ -104,8 +105,14 @@ public class CameraProbeActivity extends Activity {
         go.setText("Buscar");
         Button copy = new Button(this);
         copy.setText("Copiar resultado");
+        Button full = new Button(this);
+        full.setText("Escaneo completo (3 min)");
         btns.addView(go);
+        btns.addView(full);
         btns.addView(copy);
+        full.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { deep = true; start(); }
+        });
         col.addView(btns);
 
         ScrollView sv = new ScrollView(this);
@@ -118,7 +125,7 @@ public class CameraProbeActivity extends Activity {
         col.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         go.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { start(); }
+            @Override public void onClick(View v) { deep = false; start(); }
         });
         copy.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -239,7 +246,8 @@ public class CameraProbeActivity extends Activity {
                     }
                 }
             }
-            deepScan(hosts);
+            interrogate("192.168.10.1", new int[]{8082, 9999, 5037});
+            if (deep) deepScan(hosts);
             out("\nFIN. Pulsa \"Copiar resultado\" o haz una foto y mándamela.");
         } catch (Exception e) {
             out("Error: " + e);
@@ -304,6 +312,9 @@ public class CameraProbeActivity extends Activity {
         ex2.awaitTermination(10, TimeUnit.MINUTES);
         Collections.sort(open);
         out("TCP " + tgt + ": abiertos " + open + " · rechazados " + refused.get() + " · sin respuesta " + timeouts.get());
+        int[] op = new int[open.size()];
+        for (int i = 0; i < op.length; i++) op[i] = open.get(i);
+        interrogate(tgt, op);
 
         // 4) sondas UDP (protocolos P2P típicos de cámaras chinas)
         out("Probando UDP…");
@@ -342,6 +353,70 @@ public class CameraProbeActivity extends Activity {
         }
         ds.close();
         if (got == 0) out("  UDP: sin respuestas");
+    }
+
+    // ---------- v11: preguntar a cada puerto qué protocolo habla ----------
+    private void interrogate(String host, int[] ports) {
+        for (int p : ports) {
+            out("\n### " + host + ":" + p);
+            if (tcp(host, p, 800) != 1) { out("  cerrado"); continue; }
+            String banner = raw(host, p, null, 2000);
+            out("  saludo al conectar: " + (banner.isEmpty() ? "(nada)" : show(banner)));
+            String hr = raw(host, p, "GET / HTTP/1.1\r\nHost: " + host + "\r\nConnection: close\r\n\r\n", 2500);
+            out("  GET / → " + (hr.isEmpty() ? "(nada)" : show(hr)));
+            for (String path : new String[]{"/?action=stream", "/live", "/mjpeg", "/video", "/stream", "/snapshot", "/app/getproductinfo"}) {
+                String r = raw(host, p, "GET " + path + " HTTP/1.1\r\nHost: " + host + "\r\nConnection: close\r\n\r\n", 1500);
+                String fl = firstLine(r);
+                if (!fl.isEmpty() && !fl.contains(" 404")) out("  GET " + path + " → " + show(r));
+            }
+            String rr = raw(host, p, "OPTIONS rtsp://" + host + ":" + p + "/ RTSP/1.0\r\nCSeq: 1\r\n\r\n", 1500);
+            out("  RTSP OPTIONS → " + (rr.isEmpty() ? "(nada)" : show(rr)));
+            if (rr.startsWith("RTSP/")) {
+                for (String path : RTSP_PATHS) {
+                    String d = raw(host, p, "DESCRIBE rtsp://" + host + ":" + p + path + " RTSP/1.0\r\nCSeq: 2\r\nAccept: application/sdp\r\n\r\n", 1500);
+                    if (firstLine(d).contains(" 200")) out("    ✓ rtsp://" + host + ":" + p + path + "  " + mediaHint(d));
+                }
+            }
+            String js = raw(host, p, "{\"msgid\":257,\"token\":0}", 1500);
+            if (!js.isEmpty()) out("  JSON → " + show(js));
+            if (p == 5037) {
+                String adb = raw(host, p, "000chost:version", 1500);
+                out("  ADB host:version → " + (adb.isEmpty() ? "(nada)" : show(adb)));
+            }
+        }
+    }
+
+    /** Envía (o no) y lee lo que conteste durante unos ms. */
+    private String raw(String host, int port, String req, int waitMs) {
+        Socket s = null;
+        try {
+            s = net.getSocketFactory().createSocket();
+            s.connect(new InetSocketAddress(host, port), 1200);
+            s.setSoTimeout(300);
+            if (req != null) { s.getOutputStream().write(req.getBytes(StandardCharsets.ISO_8859_1)); s.getOutputStream().flush(); }
+            InputStream in = s.getInputStream();
+            byte[] buf = new byte[2048];
+            int total = 0;
+            long end = System.currentTimeMillis() + waitMs;
+            while (total < buf.length && System.currentTimeMillis() < end) {
+                try {
+                    int r = in.read(buf, total, buf.length - total);
+                    if (r < 0) break;
+                    total += r;
+                    if (total > 700) break;
+                } catch (SocketTimeoutException ignored) { }
+            }
+            return new String(buf, 0, total, StandardCharsets.ISO_8859_1);
+        } catch (Exception e) {
+            return "";
+        } finally { try { if (s != null) s.close(); } catch (Exception ignored) { } }
+    }
+
+    /** Texto legible + hex de los primeros bytes. */
+    private static String show(String r) {
+        StringBuilder hx = new StringBuilder();
+        for (int i = 0; i < Math.min(r.length(), 24); i++) hx.append(String.format("%02x", (int) r.charAt(i) & 255));
+        return printable(r) + "   [hex " + hx + "] (" + r.length() + " bytes)";
     }
 
     /** 1 = abierto, 0 = rechazado (el aparato existe), -1 = sin respuesta. */
